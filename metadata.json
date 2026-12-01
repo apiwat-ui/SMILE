@@ -1,0 +1,8 @@
+{
+  "name": "Nangrong School 3D Interactive Map",
+  "description": "แผนที่โรงเรียนนางรอง 3 มิติแบบโต้ตอบได้ สไตล์ Low-Poly สีสันสดใส สร้างด้วย Three.js",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

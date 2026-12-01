@@ -1,0 +1,862 @@
+import React, { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { CAMPUS_LOCATIONS, CampusLocation, CampusZone } from '../data/campusLocations';
+import { AnimatedSceneHandles, buildNangrongCampus } from '../three/builders';
+import { createCampusMaterials, CampusMaterials } from '../three/materials';
+
+export type LightingMode = 'day' | 'evening' | 'night';
+export type LabelMode = 'priority' | 'all' | 'hidden';
+export type AutoPreviewMode = 'off' | 'tour' | 'orbit360';
+
+interface SchoolMapCanvasProps {
+  selectedId: string | null;
+  activeZone: CampusZone;
+  labelMode: LabelMode;
+  lightingMode: LightingMode;
+  autoPreviewMode: AutoPreviewMode;
+  resetToken: number;
+  onSelectLocation: (id: string | null) => void;
+  onAdvanceAutoPreview: () => void;
+  onStopAutoPreview: () => void;
+  onWebglError?: (msg: string) => void;
+}
+
+const OVERVIEW_CAM = new THREE.Vector3(16, 86, 134);
+const OVERVIEW_TARGET = new THREE.Vector3(16, 0, -6);
+const AERIAL_ORBIT_CAM = new THREE.Vector3(16, 108, 146);
+const AERIAL_ORBIT_TARGET = new THREE.Vector3(16, 0, -6);
+
+// Pre-allocated math helpers (zero GC in loop)
+const _projVec = new THREE.Vector3();
+const _camGoal = new THREE.Vector3();
+const _targetGoal = new THREE.Vector3();
+const _trackPos = new THREE.Vector3();
+const _trackTangent = new THREE.Vector3();
+const _orbitOffset = new THREE.Vector3();
+const _yAxis = new THREE.Vector3(0, 1, 0);
+
+export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
+  selectedId,
+  activeZone,
+  labelMode,
+  lightingMode,
+  autoPreviewMode,
+  resetToken,
+  onSelectLocation,
+  onAdvanceAutoPreview,
+  onStopAutoPreview,
+  onWebglError,
+}) => {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const labelContainerRef = useRef<HTMLDivElement | null>(null);
+  const labelElsRef = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  // Mutable refs for latest React props inside animation loop
+  const selectedIdRef = useRef<string | null>(selectedId);
+  const activeZoneRef = useRef<CampusZone>(activeZone);
+  const labelModeRef = useRef<LabelMode>(labelMode);
+  const lightingModeRef = useRef<LightingMode>(lightingMode);
+  const autoPreviewModeRef = useRef<AutoPreviewMode>(autoPreviewMode);
+  const autoDwellTimerRef = useRef<number>(0);
+  const onSelectRef = useRef(onSelectLocation);
+  const onAdvanceAutoPreviewRef = useRef(onAdvanceAutoPreview);
+  const onStopAutoPreviewRef = useRef(onStopAutoPreview);
+
+  const cameraFlightRef = useRef<{
+    active: boolean;
+    camPos: THREE.Vector3;
+    targetPos: THREE.Vector3;
+  }>({
+    active: false,
+    camPos: OVERVIEW_CAM.clone(),
+    targetPos: OVERVIEW_TARGET.clone(),
+  });
+
+  const sceneLightingRef = useRef<{
+    scene: THREE.Scene;
+    renderer: THREE.WebGLRenderer;
+    sunLight: THREE.DirectionalLight;
+    hemiLight: THREE.HemisphereLight;
+    rimLight: THREE.DirectionalLight;
+    stars: THREE.Points;
+    mats: CampusMaterials;
+    animHandles: AnimatedSceneHandles;
+  } | null>(null);
+
+  const applyLightingMode = (
+    rig: NonNullable<typeof sceneLightingRef.current>,
+    mode: LightingMode
+  ) => {
+    const { scene, renderer, sunLight, hemiLight, rimLight, stars, mats, animHandles } = rig;
+    if (mode === 'evening') {
+      scene.background = new THREE.Color(0xffcfa8);
+      if (scene.fog instanceof THREE.Fog) {
+        scene.fog.color.setHex(0xffcfa8);
+      }
+      scene.environmentIntensity = 0.65;
+      sunLight.color.setHex(0xff9f5a);
+      sunLight.intensity = 1.7;
+      sunLight.position.set(115, 42, 75);
+      hemiLight.color.setHex(0xffc899);
+      hemiLight.groundColor.setHex(0x6b5344);
+      hemiLight.intensity = 0.75;
+      rimLight.color.setHex(0xfde68a);
+      rimLight.intensity = 0.36;
+      renderer.toneMappingExposure = 1.02;
+      stars.visible = false;
+      mats.cloudMat.color.setHex(0xffe6cc);
+      mats.windowGlass.emissive.setHex(0xf59e0b);
+      mats.windowGlass.emissiveIntensity = 0.55;
+      mats.lampGlowMat.emissiveIntensity = 1.1;
+      mats.buildingLightMat.emissiveIntensity = 0.9;
+      mats.domeLightMat.emissiveIntensity = 1.0;
+      mats.cafeGlowMat.emissiveIntensity = 1.1;
+      mats.parkLampMat.emissiveIntensity = 1.0;
+      mats.haloWarmMat.opacity = 0.16;
+      mats.haloCoolMat.opacity = 0.15;
+      mats.tvScreenMat.emissiveIntensity = 0.55;
+      mats.waterfallStream.emissiveIntensity = 0.25;
+      mats.waterfallFoam.emissiveIntensity = 0.3;
+      for (let i = 0; i < animHandles.nightLights.length; i++) {
+        const nl = animHandles.nightLights[i];
+        nl.light.visible = true;
+        nl.light.intensity = nl.eveningIntensity;
+      }
+      for (let i = 0; i < animHandles.nightGlowMeshes.length; i++) {
+        animHandles.nightGlowMeshes[i].visible = true;
+      }
+    } else if (mode === 'night') {
+      scene.background = new THREE.Color(0x020611);
+      if (scene.fog instanceof THREE.Fog) {
+        scene.fog.color.setHex(0x020611);
+      }
+      scene.environmentIntensity = 0.04;
+      sunLight.color.setHex(0x4f75b8);
+      sunLight.intensity = 0.12;
+      sunLight.position.set(-65, 95, 70);
+      hemiLight.color.setHex(0x162447);
+      hemiLight.groundColor.setHex(0x04070f);
+      hemiLight.intensity = 0.14;
+      rimLight.color.setHex(0x3b82f6);
+      rimLight.intensity = 0.07;
+      renderer.toneMappingExposure = 1.06;
+      stars.visible = true;
+      mats.cloudMat.color.setHex(0x172033);
+      mats.windowGlass.emissive.setHex(0xfde047);
+      mats.windowGlass.emissiveIntensity = 1.45;
+      mats.lampGlowMat.emissiveIntensity = 2.4;
+      mats.buildingLightMat.emissiveIntensity = 2.6;
+      mats.domeLightMat.emissiveIntensity = 2.8;
+      mats.cafeGlowMat.emissiveIntensity = 2.6;
+      mats.parkLampMat.emissiveIntensity = 2.4;
+      mats.haloWarmMat.opacity = 0.36;
+      mats.haloCoolMat.opacity = 0.34;
+      mats.tvScreenMat.emissiveIntensity = 1.35;
+      mats.waterfallStream.emissiveIntensity = 0.72;
+      mats.waterfallFoam.emissiveIntensity = 0.85;
+      for (let i = 0; i < animHandles.nightLights.length; i++) {
+        const nl = animHandles.nightLights[i];
+        nl.light.visible = true;
+        nl.light.intensity = nl.nightIntensity;
+      }
+      for (let i = 0; i < animHandles.nightGlowMeshes.length; i++) {
+        animHandles.nightGlowMeshes[i].visible = true;
+      }
+    } else {
+      scene.background = new THREE.Color(0xc8e8ff);
+      if (scene.fog instanceof THREE.Fog) {
+        scene.fog.color.setHex(0xc8e8ff);
+      }
+      scene.environmentIntensity = 1.0;
+      sunLight.color.setHex(0xfff5e0);
+      sunLight.intensity = 1.55;
+      sunLight.position.set(75, 115, 85);
+      hemiLight.color.setHex(0x9bd6ff);
+      hemiLight.groundColor.setHex(0x709e58);
+      hemiLight.intensity = 0.9;
+      rimLight.color.setHex(0xdbeafe);
+      rimLight.intensity = 0.45;
+      renderer.toneMappingExposure = 1.08;
+      stars.visible = false;
+      mats.cloudMat.color.setHex(0xffffff);
+      mats.windowGlass.emissive.setHex(0x1e3a8a);
+      mats.windowGlass.emissiveIntensity = 0.18;
+      mats.lampGlowMat.emissiveIntensity = 0.12;
+      mats.buildingLightMat.emissiveIntensity = 0.08;
+      mats.domeLightMat.emissiveIntensity = 0.1;
+      mats.cafeGlowMat.emissiveIntensity = 0.1;
+      mats.parkLampMat.emissiveIntensity = 0.12;
+      mats.tvScreenMat.emissiveIntensity = 0.35;
+      mats.waterfallStream.emissiveIntensity = 0.22;
+      mats.waterfallFoam.emissiveIntensity = 0.28;
+      for (let i = 0; i < animHandles.nightLights.length; i++) {
+        const nl = animHandles.nightLights[i];
+        nl.light.visible = false;
+        nl.light.intensity = 0;
+      }
+      for (let i = 0; i < animHandles.nightGlowMeshes.length; i++) {
+        animHandles.nightGlowMeshes[i].visible = false;
+      }
+    }
+  };
+
+  useEffect(() => {
+    selectedIdRef.current = selectedId;
+    if (selectedId) {
+      const loc = CAMPUS_LOCATIONS.find((l) => l.id === selectedId);
+      if (loc) {
+        cameraFlightRef.current.camPos.set(
+          loc.position[0] + loc.cameraOffset[0],
+          loc.position[1] + loc.cameraOffset[1],
+          loc.position[2] + loc.cameraOffset[2]
+        );
+        cameraFlightRef.current.targetPos.set(
+          loc.position[0] + loc.targetOffset[0],
+          loc.position[1] + loc.targetOffset[1],
+          loc.position[2] + loc.targetOffset[2]
+        );
+        cameraFlightRef.current.active = true;
+      }
+    }
+  }, [selectedId]);
+
+  useEffect(() => {
+    activeZoneRef.current = activeZone;
+  }, [activeZone]);
+
+  useEffect(() => {
+    labelModeRef.current = labelMode;
+  }, [labelMode]);
+
+  useEffect(() => {
+    autoPreviewModeRef.current = autoPreviewMode;
+    autoDwellTimerRef.current = 0;
+    if (autoPreviewMode === 'orbit360') {
+      cameraFlightRef.current.camPos.copy(AERIAL_ORBIT_CAM);
+      cameraFlightRef.current.targetPos.copy(AERIAL_ORBIT_TARGET);
+      cameraFlightRef.current.active = true;
+    }
+  }, [autoPreviewMode]);
+
+  useEffect(() => {
+    onSelectRef.current = onSelectLocation;
+    onAdvanceAutoPreviewRef.current = onAdvanceAutoPreview;
+    onStopAutoPreviewRef.current = onStopAutoPreview;
+  }, [onSelectLocation, onAdvanceAutoPreview, onStopAutoPreview]);
+
+  useEffect(() => {
+    lightingModeRef.current = lightingMode;
+    const rig = sceneLightingRef.current;
+    if (!rig) return;
+    applyLightingMode(rig, lightingMode);
+  }, [lightingMode]);
+
+  useEffect(() => {
+    if (resetToken > 0) {
+      cameraFlightRef.current.camPos.copy(OVERVIEW_CAM);
+      cameraFlightRef.current.targetPos.copy(OVERVIEW_TARGET);
+      cameraFlightRef.current.active = true;
+    }
+  }, [resetToken]);
+
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    // Detect software WebGL
+    const isSoftwareGl = (() => {
+      try {
+        const probe = document.createElement('canvas').getContext('webgl2');
+        if (!probe) return true;
+        const ext = probe.getExtension('WEBGL_debug_renderer_info');
+        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : probe.RENDERER;
+        const gpu = String(probe.getParameter(param));
+        probe.getExtension('WEBGL_lose_context')?.loseContext();
+        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      } catch {
+        return true;
+      }
+    })();
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: 'high-performance',
+      });
+    } catch {
+      onWebglError?.('ไม่สามารถเปิดใช้งาน WebGL ได้ในเบราว์เซอร์นี้');
+      return;
+    }
+
+    const width = container.clientWidth || window.innerWidth;
+    const height = container.clientHeight || window.innerHeight;
+
+    renderer.setSize(width, height);
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    // Scene & Fog
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xc8e8ff);
+    scene.fog = new THREE.Fog(0xc8e8ff, 230, 500);
+
+    // Procedural Studio Environment Map
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+    pmremGenerator.dispose();
+
+    // Camera & OrbitControls
+    const camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 750);
+    camera.position.copy(OVERVIEW_CAM);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.copy(OVERVIEW_TARGET);
+    controls.enableDamping = !isSoftwareGl;
+    controls.dampingFactor = 0.07;
+    controls.maxPolarAngle = Math.PI / 2 - 0.06;
+    controls.minPolarAngle = 0.12;
+    controls.minDistance = 14;
+    controls.maxDistance = 280;
+    controls.panSpeed = 0.9;
+    controls.rotateSpeed = 0.85;
+    controls.zoomSpeed = 1.0;
+
+    // Cancel camera flight & auto-preview when user interacts manually
+    controls.addEventListener('start', () => {
+      cameraFlightRef.current.active = false;
+      if (autoPreviewModeRef.current !== 'off') {
+        onStopAutoPreviewRef.current();
+      }
+    });
+
+    // 3-Point Lighting Rig
+    const hemiLight = new THREE.HemisphereLight(0x9bd6ff, 0x709e58, 0.9);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff5e0, 1.55);
+    sunLight.position.set(75, 115, 85);
+    sunLight.castShadow = !isSoftwareGl;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 20;
+    sunLight.shadow.camera.far = 360;
+    const d = 155;
+    sunLight.shadow.camera.left = -d;
+    sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top = d;
+    sunLight.shadow.camera.bottom = -d;
+    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.normalBias = 0.025;
+    scene.add(sunLight);
+
+    const rimLight = new THREE.DirectionalLight(0xdbeafe, 0.45);
+    rimLight.position.set(-90, 50, -90);
+    scene.add(rimLight);
+
+    // Starfield dome for Night mode
+    const starCount = 320;
+    const starPositions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const theta = ((i * 137.508) % 360) * (Math.PI / 180);
+      const phi = (0.12 + ((i * 29) % 70) / 100) * (Math.PI / 2);
+      const rad = 290 + (i % 5) * 12;
+      starPositions[i * 3] = Math.cos(theta) * Math.cos(phi) * rad;
+      starPositions[i * 3 + 1] = Math.sin(phi) * rad;
+      starPositions[i * 3 + 2] = Math.sin(theta) * Math.cos(phi) * rad;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    const starMat = new THREE.PointsMaterial({ color: 0xf8fafc, size: 1.8, sizeAttenuation: true });
+    const stars = new THREE.Points(starGeo, starMat);
+    stars.visible = false;
+    scene.add(stars);
+
+    // Build Campus Geometry
+    const mats = createCampusMaterials(renderer);
+    const animHandles = buildNangrongCampus(scene, mats);
+    const rig = { scene, renderer, sunLight, hemiLight, rimLight, stars, mats, animHandles };
+    sceneLightingRef.current = rig;
+    applyLightingMode(rig, lightingModeRef.current);
+
+    // Pre-warm shaders on GPU
+    if (!isSoftwareGl) {
+      renderer.compile(scene, camera);
+    }
+
+    // Raycaster for direct 3D building click & hover
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    let pointerDownPos = { x: 0, y: 0 };
+    let lastHoverTime = 0;
+
+    const getLocationIdFromEvent = (e: PointerEvent): string | null => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObjects(animHandles.clickableGroups, true);
+      if (hits.length > 0) {
+        const hitObj = hits[0].object;
+        return (hitObj.userData.locationId as string) || null;
+      }
+      return null;
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      const dx = e.clientX - pointerDownPos.x;
+      const dy = e.clientY - pointerDownPos.y;
+      if (dx * dx + dy * dy > 36) return; // Was dragging camera
+      const hitId = getLocationIdFromEvent(e);
+      if (hitId) {
+        if (autoPreviewModeRef.current !== 'off') {
+          onStopAutoPreviewRef.current();
+        }
+        onSelectRef.current(hitId);
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const now = performance.now();
+      if (now - lastHoverTime < 60) return;
+      lastHoverTime = now;
+      const hitId = getLocationIdFromEvent(e);
+      renderer.domElement.style.cursor = hitId ? 'pointer' : 'grab';
+    };
+
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
+
+    // WebGL Context Loss
+    const onContextLost = (ev: Event) => {
+      ev.preventDefault();
+      onWebglError?.('การแสดงผล 3 มิติถูกขัดจังหวะ กรุณารีเฟรชหน้าเว็บ');
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+
+    // Resize handling
+    const onResize = () => {
+      if (!container) return;
+      const w = container.clientWidth || window.innerWidth;
+      const h = container.clientHeight || window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+    window.addEventListener('resize', onResize);
+
+    // Project 3D building labels to screen coordinates without React re-renders
+    const updateLabels = () => {
+      const w = renderer.domElement.clientWidth;
+      const h = renderer.domElement.clientHeight;
+      const camDist = camera.position.distanceTo(controls.target);
+      const curZone = activeZoneRef.current;
+      const curSelected = selectedIdRef.current;
+      const curLabelMode = labelModeRef.current;
+
+      if (curLabelMode === 'hidden') {
+        for (let i = 0; i < CAMPUS_LOCATIONS.length; i++) {
+          const el = labelElsRef.current[CAMPUS_LOCATIONS[i].id];
+          if (!el) continue;
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+        }
+        return;
+      }
+
+      const showAll = curLabelMode === 'all';
+
+      for (let i = 0; i < CAMPUS_LOCATIONS.length; i++) {
+        const loc = CAMPUS_LOCATIONS[i];
+        const el = labelElsRef.current[loc.id];
+        if (!el) continue;
+
+        const zoneMatches = curZone === 'all' || loc.zone === curZone;
+        const isSelected = loc.id === curSelected;
+        const visibleByZoom = showAll || loc.priority || camDist < 85 || isSelected || curZone !== 'all';
+
+        if (!zoneMatches || !visibleByZoom) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+
+        _projVec.set(
+          loc.position[0] + loc.labelOffset[0],
+          loc.position[1] + loc.labelOffset[1],
+          loc.position[2] + loc.labelOffset[2]
+        );
+        _projVec.project(camera);
+
+        // Behind camera or off-screen
+        if (_projVec.z > 1 || _projVec.x < -1.05 || _projVec.x > 1.05 || _projVec.y < -1.05 || _projVec.y > 1.05) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+
+        const sx = (_projVec.x * 0.5 + 0.5) * w;
+        const sy = (-_projVec.y * 0.5 + 0.5) * h;
+
+        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        el.style.opacity = '1';
+        el.style.pointerEvents = 'auto';
+      }
+    };
+
+    // Main loop with Software-GL pacing
+    let frameId = 0;
+    let disposed = false;
+    const clock = new THREE.Clock();
+
+    function afterDraw(cb: () => void) {
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      if (!gl || !gl.fenceSync) {
+        frameId = window.setTimeout(cb, 80);
+        return;
+      }
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const poll = () => {
+        if (disposed) return;
+        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (state === gl.UNSIGNALED) {
+          frameId = window.setTimeout(poll, 5);
+        } else {
+          if (sync) gl.deleteSync(sync);
+          frameId = window.setTimeout(cb, 80);
+        }
+      };
+      frameId = window.setTimeout(poll, 5);
+    }
+
+    function tick() {
+      if (disposed) return;
+      const dt = Math.min(clock.getDelta(), 0.1);
+      const elapsed = clock.elapsedTime;
+
+      // Smooth damped camera flight
+      if (cameraFlightRef.current.active) {
+        _camGoal.copy(cameraFlightRef.current.camPos);
+        _targetGoal.copy(cameraFlightRef.current.targetPos);
+        const lambda = autoPreviewModeRef.current !== 'off' ? 3.2 : 4.2;
+        camera.position.x = THREE.MathUtils.damp(camera.position.x, _camGoal.x, lambda, dt);
+        camera.position.y = THREE.MathUtils.damp(camera.position.y, _camGoal.y, lambda, dt);
+        camera.position.z = THREE.MathUtils.damp(camera.position.z, _camGoal.z, lambda, dt);
+        controls.target.x = THREE.MathUtils.damp(controls.target.x, _targetGoal.x, lambda, dt);
+        controls.target.y = THREE.MathUtils.damp(controls.target.y, _targetGoal.y, lambda, dt);
+        controls.target.z = THREE.MathUtils.damp(controls.target.z, _targetGoal.z, lambda, dt);
+
+        if (
+          camera.position.distanceToSquared(_camGoal) < 0.08 &&
+          controls.target.distanceToSquared(_targetGoal) < 0.05
+        ) {
+          cameraFlightRef.current.active = false;
+          autoDwellTimerRef.current = 0;
+        }
+      } else if (autoPreviewModeRef.current === 'orbit360') {
+        // Elevated bird's-eye 360-degree continuous orbital preview around campus
+        _orbitOffset.copy(camera.position).sub(controls.target).applyAxisAngle(_yAxis, dt * 0.24);
+        camera.position.copy(controls.target).add(_orbitOffset);
+      } else if (autoPreviewModeRef.current === 'tour') {
+        // Gentle scenic orbit while dwelling on current landmark before advancing tour
+        if (!isSoftwareGl) {
+          _orbitOffset.copy(camera.position).sub(controls.target).applyAxisAngle(_yAxis, dt * 0.22);
+          camera.position.copy(controls.target).add(_orbitOffset);
+        }
+        autoDwellTimerRef.current += dt;
+        if (autoDwellTimerRef.current >= 3.8) {
+          autoDwellTimerRef.current = 0;
+          onAdvanceAutoPreviewRef.current();
+        }
+      }
+
+      // Gentle ambient animations
+      for (let i = 0; i < animHandles.flags.length; i++) {
+        const flag = animHandles.flags[i];
+        flag.rotation.y = Math.sin(elapsed * 3.2 + i) * 0.14;
+      }
+      if (animHandles.craneArm) {
+        animHandles.craneArm.rotation.y = Math.sin(elapsed * 0.35) * 0.65;
+      }
+      for (let i = 0; i < animHandles.clouds.length; i++) {
+        const c = animHandles.clouds[i];
+        c.mesh.position.x += c.speed * dt;
+        if (c.mesh.position.x > 135) c.mesh.position.x = -125;
+      }
+      for (let i = 0; i < animHandles.cars.length; i++) {
+        const car = animHandles.cars[i];
+        if (car.axis === 'x') {
+          car.mesh.position.x += car.speed * car.dir * dt;
+          if (car.dir === 1 && car.mesh.position.x > car.max) car.mesh.position.x = car.min;
+          if (car.dir === -1 && car.mesh.position.x < car.min) car.mesh.position.x = car.max;
+        } else {
+          car.mesh.position.z += car.speed * car.dir * dt;
+          if (car.dir === 1 && car.mesh.position.z > car.max) car.mesh.position.z = car.min;
+          if (car.dir === -1 && car.mesh.position.z < car.min) car.mesh.position.z = car.max;
+        }
+      }
+      for (let i = 0; i < animHandles.students.length; i++) {
+        const s = animHandles.students[i];
+        s.mesh.position.y = s.basePos.y + Math.abs(Math.sin(elapsed * 2.8 + s.phase)) * 0.12;
+      }
+      for (let i = 0; i < animHandles.workers.length; i++) {
+        const w = animHandles.workers[i];
+        if (w.mode === 'hammer') {
+          const swing = Math.sin(elapsed * 7.2 + w.phase);
+          w.armR.rotation.set(-0.95 + swing * 0.55, 0, 0);
+          w.armL.rotation.set(-0.45, 0, 0.15);
+          w.torso.rotation.x = 0.18 + swing * 0.08;
+        } else if (w.mode === 'signal') {
+          w.armL.rotation.set(-1.45 + Math.sin(elapsed * 4.0 + w.phase) * 0.45, 0, 0.35);
+          w.armR.rotation.set(-1.45 + Math.cos(elapsed * 4.0 + w.phase) * 0.45, 0, -0.35);
+          w.torso.rotation.x = 0.04;
+        } else {
+          const work = Math.sin(elapsed * 3.4 + w.phase);
+          w.armL.rotation.set(-0.65 + work * 0.28, 0, 0.1);
+          w.armR.rotation.set(-0.65 - work * 0.28, 0, -0.1);
+          w.torso.rotation.x = 0.1 + Math.abs(work) * 0.1;
+        }
+      }
+      for (let i = 0; i < animHandles.waterfallDrops.length; i++) {
+        const d = animHandles.waterfallDrops[i];
+        d.mesh.position.y -= d.speed * dt;
+        if (d.mesh.position.y < d.minY) {
+          d.mesh.position.y = d.maxY;
+        }
+      }
+      for (let i = 0; i < animHandles.waterfallSplashes.length; i++) {
+        const sp = animHandles.waterfallSplashes[i];
+        const pulse = 0.75 + Math.abs(Math.sin(elapsed * 4.8 + sp.phase)) * 0.65;
+        sp.mesh.scale.setScalar(pulse);
+      }
+      for (let i = 0; i < animHandles.trackMovers.length; i++) {
+        const m = animHandles.trackMovers[i];
+        m.t = (m.t + m.speed * dt) % 1;
+        m.curve.getPointAt(m.t, _trackPos);
+        m.curve.getTangentAt(m.t, _trackTangent);
+        m.mesh.position.set(
+          _trackPos.x,
+          m.baseY + (m.bounceAmp > 0 ? Math.abs(Math.sin(elapsed * 9.5 + i)) * m.bounceAmp : 0),
+          _trackPos.z
+        );
+        m.mesh.rotation.y = Math.atan2(_trackTangent.x, _trackTangent.z);
+      }
+
+      // Active Sports Balls (Football, Basketballs, Volleyballs)
+      for (let i = 0; i < animHandles.sportBalls.length; i++) {
+        const b = animHandles.sportBalls[i];
+        const wps = b.waypoints;
+        const len = wps.length;
+        b.progress = (b.progress + b.speed * dt) % len;
+        const idx = Math.floor(b.progress);
+        const nextIdx = (idx + 1) % len;
+        const u = b.progress - idx;
+        const a = wps[idx];
+        const c = wps[nextIdx];
+
+        const bx = a[0] + (c[0] - a[0]) * u;
+        const bz = a[2] + (c[2] - a[2]) * u;
+        const baseY = a[1] + (c[1] - a[1]) * u;
+        let arcOffset = 4 * u * (1 - u) * b.arcHeight;
+        if (b.mode === 'rally' && b.sport === 'basketball' && a[1] < 1.5 && c[1] < 1.5) {
+          arcOffset = Math.abs(Math.sin(u * Math.PI * 2)) * (b.arcHeight * 0.55);
+        }
+        b.mesh.position.set(bx, baseY + arcOffset, bz);
+        b.mesh.rotation.x += dt * 7.5;
+        b.mesh.rotation.z += dt * 5.2;
+      }
+
+      // Active Sports Players (Football, Basketball, Volleyball)
+      for (let i = 0; i < animHandles.sportPlayers.length; i++) {
+        const p = animHandles.sportPlayers[i];
+        const px = p.homePos.x + Math.sin(elapsed * p.speed + p.phase) * p.moveAmpX;
+        const pz = p.homePos.z + Math.cos(elapsed * p.speed * 0.85 + p.phase * 1.3) * p.moveAmpZ;
+        const stride = p.speed > 0.1 ? Math.abs(Math.sin(elapsed * 8.5 + p.phase)) * 0.08 : 0;
+        const jumpWave = p.jumpAmp > 0 ? Math.max(0, Math.sin(elapsed * p.jumpSpeed + p.phase)) : 0;
+        const jump = p.jumpAmp > 0 ? Math.pow(jumpWave, 6) * p.jumpAmp : 0;
+
+        p.mesh.position.set(px, p.homePos.y + stride + jump, pz);
+        if (p.faceTarget) {
+          p.mesh.rotation.y = Math.atan2(p.faceTarget.position.x - px, p.faceTarget.position.z - pz);
+        }
+
+        const swing = Math.sin(elapsed * 8.5 + p.phase);
+        p.legL.rotation.x = -swing * 0.42;
+        p.legR.rotation.x = swing * 0.42;
+
+        if (p.pose === 'gk') {
+          p.armL.rotation.set(-0.3, 0, 0.72 + Math.sin(elapsed * 5 + p.phase) * 0.15);
+          p.armR.rotation.set(-0.3, 0, -0.72 - Math.sin(elapsed * 5 + p.phase) * 0.15);
+        } else if (p.pose === 'volley') {
+          const raise = -0.85 - Math.pow(jumpWave, 4) * 1.55;
+          p.armL.rotation.set(raise, 0, 0.18);
+          p.armR.rotation.set(raise, 0, -0.18);
+        } else if (p.pose === 'basket') {
+          const reach = -1.15 + Math.sin(elapsed * 4.5 + p.phase) * 0.45 - Math.pow(jumpWave, 4) * 0.9;
+          p.armL.rotation.set(reach, 0, 0.2);
+          p.armR.rotation.set(reach - 0.2, 0, -0.2);
+        } else {
+          p.armL.rotation.set(swing * 0.55, 0, 0);
+          p.armR.rotation.set(-swing * 0.55, 0, 0);
+        }
+      }
+
+      // Giant Dome 1 Fans
+      for (let i = 0; i < animHandles.fans.length; i++) {
+        animHandles.fans[i].rotation.y += dt * (i % 2 === 0 ? 5.2 : 3.2);
+      }
+
+      // Cars pulling into West-wall garage bay (drive in -> pause parked -> reverse out)
+      for (let i = 0; i < animHandles.parkingCars.length; i++) {
+        const pc = animHandles.parkingCars[i];
+        const cycle = (elapsed + pc.phase) % pc.cycleSec;
+        const half = pc.cycleSec * 0.5;
+        let u = 0;
+        if (cycle < half * 0.65) {
+          // Pull in smoothly
+          const s = cycle / (half * 0.65);
+          u = s * s * (3 - 2 * s);
+        } else if (cycle < half * 1.35) {
+          // Pause parked inside garage bay
+          u = 1;
+        } else {
+          // Reverse smoothly out to road
+          const s = (cycle - half * 1.35) / (pc.cycleSec - half * 1.35);
+          u = 1 - s * s * (3 - 2 * s);
+        }
+        pc.curve.getPointAt(u, _trackPos);
+        pc.curve.getTangentAt(u, _trackTangent);
+        pc.mesh.position.copy(_trackPos);
+        pc.mesh.rotation.y = Math.atan2(-_trackTangent.z, _trackTangent.x);
+      }
+
+      // Motorcycles riding from main road through Gate 2 into motorcycle garage
+      for (let i = 0; i < animHandles.motorcycleMovers.length; i++) {
+        const mc = animHandles.motorcycleMovers[i];
+        const cycle = (elapsed + mc.phase) % mc.cycleSec;
+        const rideWindow = mc.cycleSec * 0.78;
+        const raw = cycle < rideWindow ? cycle / rideWindow : 1;
+        const u = raw * raw * (3 - 2 * raw);
+        mc.curve.getPointAt(u, _trackPos);
+        mc.curve.getTangentAt(u, _trackTangent);
+        mc.mesh.position.copy(_trackPos);
+        mc.mesh.rotation.y = Math.atan2(_trackTangent.x, _trackTangent.z);
+      }
+
+      // Sports Day cheering stand spectators (seated cheering + dancing cheerleaders)
+      for (let i = 0; i < animHandles.cheerSpecs.length; i++) {
+        const cs = animHandles.cheerSpecs[i];
+        const t = elapsed * 5.6 + cs.phase;
+        if (cs.mode === 'sit-cheer') {
+          const wave = Math.sin(t);
+          const sway = Math.sin(t * 0.5);
+          cs.torso.rotation.x = 0.08 + Math.abs(wave) * 0.14;
+          cs.torso.rotation.z = sway * 0.12;
+          cs.armL.rotation.set(-2.15 + wave * 0.55, 0, 0.35 + sway * 0.18);
+          cs.armR.rotation.set(-2.15 - wave * 0.45, 0, -0.35 + sway * 0.18);
+          cs.legL.rotation.x = Math.sin(t * 0.5) * 0.08;
+          cs.legR.rotation.x = -Math.sin(t * 0.5) * 0.08;
+        } else {
+          const bounce = Math.abs(Math.sin(t * 1.15));
+          const groove = Math.sin(t * 0.58);
+          cs.group.position.set(
+            cs.basePos.x + groove * 0.16,
+            cs.basePos.y + bounce * 0.16,
+            cs.basePos.z
+          );
+          cs.torso.rotation.z = groove * 0.18;
+          cs.torso.rotation.y = Math.sin(t * 0.85) * 0.22;
+          cs.armL.rotation.set(-1.95 + Math.sin(t * 1.15) * 0.75, 0, 0.42 + groove * 0.32);
+          cs.armR.rotation.set(-1.95 - Math.sin(t * 1.15) * 0.75, 0, -0.42 + groove * 0.32);
+          cs.legL.rotation.x = groove * 0.32;
+          cs.legR.rotation.x = -groove * 0.32;
+        }
+      }
+
+      controls.update();
+      updateLabels();
+      renderer.render(scene, camera);
+
+      if (isSoftwareGl) {
+        afterDraw(tick);
+      } else {
+        frameId = requestAnimationFrame(tick);
+      }
+    }
+
+    tick();
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frameId);
+      clearTimeout(frameId);
+      window.removeEventListener('resize', onResize);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      controls.dispose();
+      mats.disposeAll();
+      envTex.dispose();
+      renderer.dispose();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
+    };
+  }, [onWebglError]);
+
+  return (
+    <div className="relative h-full w-full overflow-hidden">
+      {/* Isolated WebGL mount container */}
+      <div ref={mountRef} className="h-full w-full" />
+
+      {/* 3D Projected Floating Building Labels */}
+      <div
+        ref={labelContainerRef}
+        className="pointer-events-none absolute inset-0 overflow-hidden"
+        aria-label="ป้ายชื่ออาคาร 3 มิติ"
+      >
+        {CAMPUS_LOCATIONS.map((loc: CampusLocation) => {
+          const isSelected = selectedId === loc.id;
+          return (
+            <button
+              key={loc.id}
+              ref={(el) => {
+                labelElsRef.current[loc.id] = el;
+              }}
+              type="button"
+              onClick={() => onSelectLocation(loc.id)}
+              style={{ opacity: 0, left: 0, top: 0 }}
+              className={`absolute flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold shadow-md transition-colors duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-500 ${
+                isSelected
+                  ? 'z-30 border-amber-400 bg-slate-900 text-amber-300 shadow-lg'
+                  : 'z-20 border-slate-200 bg-white/95 text-slate-800 hover:border-blue-500 hover:bg-blue-50 hover:text-blue-900'
+              }`}
+            >
+              <span
+                className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm"
+                style={{ backgroundColor: loc.accentColor }}
+                aria-hidden="true"
+              />
+              <span>{loc.shortName}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};

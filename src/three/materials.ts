@@ -1,0 +1,1046 @@
+import * as THREE from 'three';
+
+export interface CampusMaterials {
+  grassCampus: THREE.MeshStandardMaterial;
+  grassOuter: THREE.MeshStandardMaterial;
+  pavement: THREE.MeshStandardMaterial;
+  plazaTile: THREE.MeshStandardMaterial;
+  road: THREE.MeshStandardMaterial;
+  curbRedWhite: THREE.MeshStandardMaterial;
+  water: THREE.MeshStandardMaterial;
+
+  // Buildings & roofs
+  wallCream: THREE.MeshStandardMaterial;
+  wallPeachBrick: THREE.MeshStandardMaterial;
+  wallDarkBrick: THREE.MeshStandardMaterial;
+  wallLightBlue: THREE.MeshStandardMaterial;
+  wallWoodDark: THREE.MeshStandardMaterial;
+  wallMatteBlack: THREE.MeshStandardMaterial;
+  wallConcrete: THREE.MeshStandardMaterial;
+  wallWhite: THREE.MeshStandardMaterial;
+  wallLavender: THREE.MeshStandardMaterial;
+  wallKhmerBrick: THREE.MeshStandardMaterial;
+
+  roofOrangeTile: THREE.MeshStandardMaterial;
+  roofMaroon: THREE.MeshStandardMaterial;
+  roofSilverMetal: THREE.MeshStandardMaterial;
+  roofBlueMetal: THREE.MeshStandardMaterial;
+  roofLightBlueAwning: THREE.MeshStandardMaterial;
+  roofDarkGrey: THREE.MeshStandardMaterial;
+  roofTeal: THREE.MeshStandardMaterial;
+  roofRedSala: THREE.MeshStandardMaterial;
+  roofMatteBlack: THREE.MeshStandardMaterial;
+
+  // Details
+  windowGlass: THREE.MeshStandardMaterial;
+  goldTrim: THREE.MeshStandardMaterial;
+  steelBlue: THREE.MeshStandardMaterial;
+  steelSilver: THREE.MeshStandardMaterial;
+  heartRed: THREE.MeshStandardMaterial;
+  safetyOrange: THREE.MeshStandardMaterial;
+  soilBrown: THREE.MeshStandardMaterial;
+  rockGrey: THREE.MeshStandardMaterial;
+  waterfallStream: THREE.MeshStandardMaterial;
+  waterfallFoam: THREE.MeshStandardMaterial;
+  foliageDark: THREE.MeshStandardMaterial;
+  foliageLight: THREE.MeshStandardMaterial;
+  trunkWood: THREE.MeshStandardMaterial;
+
+  // Procedural Canvas Textures
+  footballPitchMat: THREE.MeshStandardMaterial;
+  basketballCourtMat: THREE.MeshStandardMaterial;
+  volleyballCourtMat: THREE.MeshStandardMaterial;
+  schoolSignMat: THREE.MeshStandardMaterial;
+  dome2FasciaMat: THREE.MeshStandardMaterial;
+  bldg5SignMat: THREE.MeshStandardMaterial;
+  cafeSignMat: THREE.MeshStandardMaterial;
+  thaiFlagMat: THREE.MeshStandardMaterial;
+  infirmaryCrossMat: THREE.MeshStandardMaterial;
+  concreteRoadMat: THREE.MeshStandardMaterial;
+  bldg5WaterfallMat: THREE.MeshStandardMaterial;
+  prSignMat: THREE.MeshStandardMaterial;
+  schoolLogoBadgeMat: THREE.MeshStandardMaterial;
+  gate2SignMat: THREE.MeshStandardMaterial;
+  tvScreenMat: THREE.MeshStandardMaterial;
+  flowerRed: THREE.MeshStandardMaterial;
+  flowerYellow: THREE.MeshStandardMaterial;
+  flowerPink: THREE.MeshStandardMaterial;
+  runningTrackMat: THREE.MeshStandardMaterial;
+  cyclingTrackMat: THREE.MeshStandardMaterial;
+  soccerBallMat: THREE.MeshStandardMaterial;
+  basketballMat: THREE.MeshStandardMaterial;
+  volleyballMat: THREE.MeshStandardMaterial;
+  lgbtRestroomSignMat: THREE.MeshStandardMaterial;
+  shopsSignMat: THREE.MeshStandardMaterial;
+  chineseHouseSignMat: THREE.MeshStandardMaterial;
+  teacherHouseSignMat: THREE.MeshStandardMaterial;
+  sundewCafeSignMat: THREE.MeshStandardMaterial;
+  sportsDayBannerMat: THREE.MeshStandardMaterial;
+  bldg6ParkingSignMat: THREE.MeshStandardMaterial;
+  lampGlowMat: THREE.MeshStandardMaterial;
+  buildingLightMat: THREE.MeshStandardMaterial;
+  domeLightMat: THREE.MeshStandardMaterial;
+  cafeGlowMat: THREE.MeshStandardMaterial;
+  parkLampMat: THREE.MeshStandardMaterial;
+  haloWarmMat: THREE.MeshBasicMaterial;
+  haloCoolMat: THREE.MeshBasicMaterial;
+  cloudMat: THREE.MeshStandardMaterial;
+
+  getColorMat: (hex: number) => THREE.MeshStandardMaterial;
+  disposeAll: () => void;
+}
+
+function makeCanvasTexture(
+  width: number,
+  height: number,
+  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+  maxAniso: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+  draw(ctx, width, height);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAniso;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMaterials {
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const materials: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
+
+  const matCache = new Map<number, THREE.MeshStandardMaterial>();
+  const regMat = <T extends THREE.Material>(m: T): T => {
+    materials.push(m);
+    return m;
+  };
+  const regTex = (t: THREE.CanvasTexture): THREE.CanvasTexture => {
+    textures.push(t);
+    return t;
+  };
+
+  const getColorMat = (hex: number): THREE.MeshStandardMaterial => {
+    let cached = matCache.get(hex);
+    if (!cached) {
+      cached = regMat(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.65, flatShading: true }));
+      matCache.set(hex, cached);
+    }
+    return cached;
+  };
+
+  const std = (opts: THREE.MeshStandardMaterialParameters) =>
+    regMat(
+      new THREE.MeshStandardMaterial({
+        flatShading: true,
+        ...opts,
+      })
+    );
+
+  // Football pitch procedural texture
+  const footballTex = regTex(
+    makeCanvasTexture(
+      1024,
+      512,
+      (ctx, w, h) => {
+        const stripes = 12;
+        for (let i = 0; i < stripes; i++) {
+          ctx.fillStyle = i % 2 === 0 ? '#4cb944' : '#58c94e';
+          ctx.fillRect((w / stripes) * i, 0, w / stripes + 1, h);
+        }
+        // Subtle worn patches like real grass
+        ctx.fillStyle = 'rgba(180, 150, 85, 0.16)';
+        ctx.beginPath();
+        ctx.ellipse(w * 0.13, h * 0.5, 45, 70, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(w * 0.87, h * 0.5, 45, 70, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // White field lines
+        ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+        ctx.lineWidth = 6;
+        const pad = 34;
+        ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
+        // Halfway line & center circle
+        ctx.beginPath();
+        ctx.moveTo(w / 2, pad);
+        ctx.lineTo(w / 2, h - pad);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(w / 2, h / 2, 68, 0, Math.PI * 2);
+        ctx.stroke();
+        // Penalty boxes
+        ctx.strokeRect(pad, h / 2 - 110, 96, 220);
+        ctx.strokeRect(w - pad - 96, h / 2 - 110, 96, 220);
+        ctx.strokeRect(pad, h / 2 - 52, 38, 104);
+        ctx.strokeRect(w - pad - 38, h / 2 - 52, 38, 104);
+      },
+      maxAniso
+    )
+  );
+
+  // Basketball court texture
+  const basketTex = regTex(
+    makeCanvasTexture(
+      512,
+      256,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#2b6cb0';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#dd6b20';
+        ctx.fillRect(28, 22, w - 56, h - 44);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(28, 22, w - 56, h - 44);
+        // Center line & circle
+        ctx.beginPath();
+        ctx.moveTo(w / 2, 22);
+        ctx.lineTo(w / 2, h - 22);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(w / 2, h / 2, 34, 0, Math.PI * 2);
+        ctx.stroke();
+        // Keys
+        ctx.fillStyle = '#1e4e8c';
+        ctx.fillRect(28, h / 2 - 34, 78, 68);
+        ctx.strokeRect(28, h / 2 - 34, 78, 68);
+        ctx.fillRect(w - 28 - 78, h / 2 - 34, 78, 68);
+        ctx.strokeRect(w - 28 - 78, h / 2 - 34, 78, 68);
+        // 3pt arcs
+        ctx.beginPath();
+        ctx.arc(46, h / 2, 76, -Math.PI * 0.43, Math.PI * 0.43);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(w - 46, h / 2, 76, Math.PI * 0.57, Math.PI * 1.43);
+        ctx.stroke();
+      },
+      maxAniso
+    )
+  );
+
+  // Volleyball court texture
+  const volleyTex = regTex(
+    makeCanvasTexture(
+      512,
+      256,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#2f855a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#ed8936';
+        ctx.fillRect(36, 26, w - 72, h - 52);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 5;
+        ctx.strokeRect(36, 26, w - 72, h - 52);
+        // Attack lines & center line
+        ctx.beginPath();
+        ctx.moveTo(w / 2, 26);
+        ctx.lineTo(w / 2, h - 26);
+        ctx.moveTo(w / 2 - 70, 26);
+        ctx.lineTo(w / 2 - 70, h - 26);
+        ctx.moveTo(w / 2 + 70, 26);
+        ctx.lineTo(w / 2 + 70, h - 26);
+        ctx.stroke();
+      },
+      maxAniso
+    )
+  );
+
+  // School sign texture
+  const schoolSignTex = regTex(
+    makeCanvasTexture(
+      512,
+      192,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#141923';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#eab308';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(8, 8, w - 16, h - 16);
+        ctx.fillStyle = '#facc15';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 54px "Noto Sans Thai", sans-serif';
+        ctx.fillText('โรงเรียนนางรอง', w / 2, 92);
+        ctx.fillStyle = '#fde68a';
+        ctx.font = '600 24px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText('NANGRONG SCHOOL', w / 2, 138);
+      },
+      maxAniso
+    )
+  );
+
+  // Dome 2 Fascia
+  const dome2Tex = regTex(
+    makeCanvasTexture(
+      1024,
+      128,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#1d4ed8';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#eff6ff';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 42px "Noto Sans Thai", sans-serif';
+        ctx.fillText('โรงเรียนรางวัลพระราชทาน ประจำปีพุทธศักราช ๒๕๖๕', w / 2, 78);
+      },
+      maxAniso
+    )
+  );
+
+  // Building 5 sign (สีน้ำเงิน ตัวอักษรสีขาว)
+  const bldg5Tex = regTex(
+    makeCanvasTexture(
+      512,
+      128,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#1d4ed8';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#93c5fd';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(5, 5, w - 10, h - 10);
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 52px "Noto Sans Thai", sans-serif';
+        ctx.fillText('โรงเรียนนางรอง', w / 2, 82);
+      },
+      maxAniso
+    )
+  );
+
+  // Cafe Gun-Eng sign
+  const cafeTex = regTex(
+    makeCanvasTexture(
+      512,
+      160,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(6, 6, w - 12, h - 12);
+        ctx.fillStyle = '#fef3c7';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 56px "Noto Sans Thai", sans-serif';
+        ctx.fillText('คาเฟ่กั๋นเอ๋ง', w / 2, 92);
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText('GUN-ENG CAFE', w / 2, 132);
+      },
+      maxAniso
+    )
+  );
+
+  // Thai Flag texture
+  const flagTex = regTex(
+    makeCanvasTexture(
+      256,
+      160,
+      (ctx, w, h) => {
+        const s = h / 6;
+        ctx.fillStyle = '#a51931';
+        ctx.fillRect(0, 0, w, s);
+        ctx.fillRect(0, h - s, w, s);
+        ctx.fillStyle = '#f4f5f8';
+        ctx.fillRect(0, s, w, s);
+        ctx.fillRect(0, h - s * 2, w, s);
+        ctx.fillStyle = '#2d2a4a';
+        ctx.fillRect(0, s * 2, w, s * 2);
+      },
+      maxAniso
+    )
+  );
+
+  // Curb Red-White
+  const curbTex = regTex(
+    makeCanvasTexture(
+      256,
+      32,
+      (ctx, w, h) => {
+        for (let i = 0; i < 8; i++) {
+          ctx.fillStyle = i % 2 === 0 ? '#dc2626' : '#f8fafc';
+          ctx.fillRect((w / 8) * i, 0, w / 8 + 1, h);
+        }
+      },
+      maxAniso
+    )
+  );
+  curbTex.wrapS = THREE.RepeatWrapping;
+  curbTex.repeat.set(14, 1);
+
+  // Infirmary Red Cross
+  const infirmaryTex = regTex(
+    makeCanvasTexture(
+      128,
+      128,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(w * 0.38, h * 0.16, w * 0.24, h * 0.68);
+        ctx.fillRect(w * 0.16, h * 0.38, w * 0.68, h * 0.24);
+      },
+      maxAniso
+    )
+  );
+
+  // Concrete road slab texture (light cool grey concrete with expansion joints)
+  const concreteRoadTex = regTex(
+    makeCanvasTexture(
+      256,
+      256,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#cfd5de';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = 'rgba(255,255,255,0.14)';
+        ctx.fillRect(0, 0, w, 6);
+        ctx.fillRect(0, h - 6, w, 6);
+        ctx.strokeStyle = 'rgba(100,116,139,0.35)';
+        ctx.lineWidth = 3;
+        for (let x = 64; x < w; x += 64) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, h);
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.moveTo(0, h / 2);
+        ctx.lineTo(w, h / 2);
+        ctx.stroke();
+      },
+      maxAniso
+    )
+  );
+  concreteRoadTex.wrapS = THREE.RepeatWrapping;
+  concreteRoadTex.wrapT = THREE.RepeatWrapping;
+  concreteRoadTex.repeat.set(4, 1);
+
+  // PR Building sign texture ("ประชาสัมพันธ์")
+  const prSignTex = regTex(
+    makeCanvasTexture(
+      512,
+      128,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#1e3a8a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(6, 6, w - 12, h - 12);
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 50px "Noto Sans Thai", sans-serif';
+        ctx.fillText('ประชาสัมพันธ์', w / 2, 82);
+      },
+      maxAniso
+    )
+  );
+
+  // Restroom Men / Women / LGBT sign texture
+  const lgbtRestroomSignTex = regTex(
+    makeCanvasTexture(
+      640,
+      140,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, w, h);
+        const stripes = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#8b5cf6'];
+        const sw = w / stripes.length;
+        stripes.forEach((col, i) => {
+          ctx.fillStyle = col;
+          ctx.fillRect(i * sw, h - 16, sw + 1, 16);
+        });
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 46px "Noto Sans Thai", sans-serif';
+        ctx.fillText('ห้องน้ำ  ชาย  ·  หญิง  ·  LGBT', w / 2, 78);
+      },
+      maxAniso
+    )
+  );
+
+  // School Shops sign texture ("ร้านค้า")
+  const shopsSignTex = regTex(
+    makeCanvasTexture(
+      512,
+      140,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#ea580c';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(6, 6, w - 12, h - 12);
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 56px "Noto Sans Thai", sans-serif';
+        ctx.fillText('ร้านค้า', w / 2, 82);
+        ctx.fillStyle = '#fef3c7';
+        ctx.font = '600 22px "Noto Sans Thai", sans-serif';
+        ctx.fillText('อาหาร · เครื่องดื่ม · อุปกรณ์การเรียน', w / 2, 118);
+      },
+      maxAniso
+    )
+  );
+
+  // Chinese Teacher House sign texture ("บ้านพักครูจีน" — styled cleanly like teacher housing)
+  const chineseHouseSignTex = regTex(
+    makeCanvasTexture(
+      512,
+      140,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#1e3a8a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#93c5fd';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(6, 6, w - 12, h - 12);
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 52px "Noto Sans Thai", sans-serif';
+        ctx.fillText('บ้านพักครูจีน', w / 2, 90);
+      },
+      maxAniso
+    )
+  );
+
+  // Teacher House sign texture ("บ้านพักครู")
+  const teacherHouseSignTex = regTex(
+    makeCanvasTexture(
+      512,
+      140,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#1e3a8a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#93c5fd';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(6, 6, w - 12, h - 12);
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 54px "Noto Sans Thai", sans-serif';
+        ctx.fillText('บ้านพักครู', w / 2, 90);
+      },
+      maxAniso
+    )
+  );
+
+  // Sundew Cafe sign texture ("คาเฟ่ซันดิว")
+  const sundewCafeSignTex = regTex(
+    makeCanvasTexture(
+      512,
+      144,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#14532d';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(6, 6, w - 12, h - 12);
+        ctx.fillStyle = '#fef9c3';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 54px "Noto Sans Thai", sans-serif';
+        ctx.fillText('คาเฟ่ซันดิว', w / 2, 82);
+        ctx.fillStyle = '#bbf7d0';
+        ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText('SUNDEW CAFE', w / 2, 120);
+      },
+      maxAniso
+    )
+  );
+
+  // Sports Day Cheering Stand top banner ("กีฬาสีโรงเรียนนางรอง")
+  const sportsDayBannerTex = regTex(
+    makeCanvasTexture(
+      512,
+      128,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, w, h);
+        const stripes = ['#dc2626', '#eab308', '#2563eb', '#16a34a', '#7c3aed', '#db2777'];
+        const sw = w / stripes.length;
+        stripes.forEach((col, i) => {
+          ctx.fillStyle = col;
+          ctx.fillRect(i * sw, 0, sw + 1, 14);
+          ctx.fillRect(i * sw, h - 14, sw + 1, 14);
+        });
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 42px "Noto Sans Thai", sans-serif';
+        ctx.fillText('กีฬาสีโรงเรียนนางรอง', w / 2, 74);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText('NANGRONG SPORTS DAY CHEER', w / 2, 102);
+      },
+      maxAniso
+    )
+  );
+
+  // Building 6 Parking Garage sign texture ("P ที่จอดรถอาคาร 6")
+  const bldg6ParkingSignTex = regTex(
+    makeCanvasTexture(
+      512,
+      128,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#8f2d3e';
+        ctx.fillRect(0, 0, w, 10);
+        ctx.fillRect(0, h - 10, w, 10);
+        // Blue P badge on left
+        ctx.fillStyle = '#2563eb';
+        ctx.fillRect(20, 22, 84, 84);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(24, 26, 76, 76);
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 58px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText('P', 62, 84);
+        // Thai & English labels
+        ctx.fillStyle = '#fef3c7';
+        ctx.font = 'bold 38px "Noto Sans Thai", sans-serif';
+        ctx.fillText('ที่จอดรถอาคาร 6', 302, 66);
+        ctx.fillStyle = '#93c5fd';
+        ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText('BUILDING 6 CAR PARK · STAFF & VISITOR', 302, 98);
+      },
+      maxAniso
+    )
+  );
+
+  // Dark-grey waterfall wall with Nangrong School logo in the center
+  const drawDarkGreyWallBase = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
+    ctx.fillStyle = '#374151';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.lineWidth = 2;
+    for (let y = 32; y < h; y += 32) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#4b5563';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+  };
+
+  // Gate 2 sign texture ("โรงเรียนนางรอง")
+  const gate2SignTex = regTex(
+    makeCanvasTexture(
+      512,
+      144,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#141923';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 7;
+        ctx.strokeRect(7, 7, w - 14, h - 14);
+        ctx.fillStyle = '#fde047';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 54px "Noto Sans Thai", sans-serif';
+        ctx.fillText('โรงเรียนนางรอง', w / 2, 82);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText('NANGRONG SCHOOL · GATE 2', w / 2, 120);
+      },
+      maxAniso
+    )
+  );
+
+  // TV screen texture (CCTV / Scan monitor UI)
+  const tvScreenTex = regTex(
+    makeCanvasTexture(
+      256,
+      160,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(8, 8, w / 2 - 12, h / 2 - 12);
+        ctx.fillRect(w / 2 + 4, 8, w / 2 - 12, h / 2 - 12);
+        ctx.fillRect(8, h / 2 + 4, w - 16, h / 2 - 12);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(8, 8, w / 2 - 12, h / 2 - 12);
+        ctx.strokeRect(w / 2 + 4, 8, w / 2 - 12, h / 2 - 12);
+        ctx.strokeStyle = '#22c55e';
+        ctx.strokeRect(8, h / 2 + 4, w - 16, h / 2 - 12);
+        ctx.fillStyle = '#bae6fd';
+        ctx.font = 'bold 20px "Noto Sans Thai", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('CCTV LIVE', w * 0.25, h * 0.31);
+        ctx.fillText('SCAN OK', w * 0.75, h * 0.31);
+      },
+      maxAniso
+    )
+  );
+
+  // Sports ball textures (Soccer, Basketball, Volleyball)
+  const soccerBallTex = regTex(
+    makeCanvasTexture(
+      128,
+      128,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#18181b';
+        const spots: [number, number][] = [
+          [32, 32], [96, 32], [64, 64], [32, 96], [96, 96],
+        ];
+        for (const [cx, cy] of spots) {
+          ctx.beginPath();
+          for (let i = 0; i < 5; i++) {
+            const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+            const px = cx + Math.cos(a) * 16;
+            const py = cy + Math.sin(a) * 16;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+        }
+      },
+      maxAniso
+    )
+  );
+
+  const basketballTex = regTex(
+    makeCanvasTexture(
+      128,
+      128,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#ea580c';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#18181b';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(0, h / 2);
+        ctx.lineTo(w, h / 2);
+        ctx.moveTo(w / 2, 0);
+        ctx.lineTo(w / 2, h);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, h / 2, w * 0.36, -Math.PI / 2, Math.PI / 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(w, h / 2, w * 0.36, Math.PI / 2, Math.PI * 1.5);
+        ctx.stroke();
+      },
+      maxAniso
+    )
+  );
+
+  const volleyballTex = regTex(
+    makeCanvasTexture(
+      128,
+      128,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#1d4ed8';
+        ctx.fillRect(0, 0, w, h * 0.34);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, h * 0.67, w, h * 0.33);
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.34);
+        ctx.lineTo(w, h * 0.34);
+        ctx.moveTo(0, h * 0.67);
+        ctx.lineTo(w, h * 0.67);
+        ctx.stroke();
+      },
+      maxAniso
+    )
+  );
+
+  // Transparent cropped school logo badge texture
+  const schoolLogoBadgeTex = regTex(
+    makeCanvasTexture(
+      256,
+      320,
+      (ctx, w, h) => {
+        ctx.clearRect(0, 0, w, h);
+      },
+      maxAniso
+    )
+  );
+
+  const bldg5WaterfallTex = regTex(
+    makeCanvasTexture(512, 384, drawDarkGreyWallBase, maxAniso)
+  );
+  const logoImg = new Image();
+  logoImg.onload = () => {
+    // Auto-trim transparent padding around the school crest so it renders large & centered
+    const probe = document.createElement('canvas');
+    probe.width = logoImg.width;
+    probe.height = logoImg.height;
+    const pCtx = probe.getContext('2d')!;
+    pCtx.drawImage(logoImg, 0, 0);
+    const imgData = pCtx.getImageData(0, 0, probe.width, probe.height).data;
+    let minX = probe.width;
+    let minY = probe.height;
+    let maxX = 0;
+    let maxY = 0;
+    for (let y = 0; y < probe.height; y += 4) {
+      for (let x = 0; x < probe.width; x += 4) {
+        if (imgData[(y * probe.width + x) * 4 + 3] > 20) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    const cropW = Math.max(1, maxX - minX);
+    const cropH = Math.max(1, maxY - minY);
+
+    // 1) Update Building 5 dark-grey waterfall plaque
+    const canvas = bldg5WaterfallTex.image as HTMLCanvasElement;
+    const ctx = canvas.getContext('2d')!;
+    drawDarkGreyWallBase(ctx, canvas.width, canvas.height);
+
+    const targetH = canvas.height * 0.78;
+    const targetW = targetH * (cropW / cropH);
+    ctx.drawImage(
+      logoImg,
+      minX,
+      minY,
+      cropW,
+      cropH,
+      (canvas.width - targetW) / 2,
+      (canvas.height - targetH) / 2,
+      targetW,
+      targetH
+    );
+    bldg5WaterfallTex.needsUpdate = true;
+
+    // 2) Update transparent School Sign crest badge
+    const badgeCanvas = schoolLogoBadgeTex.image as HTMLCanvasElement;
+    const bCtx = badgeCanvas.getContext('2d')!;
+    bCtx.clearRect(0, 0, badgeCanvas.width, badgeCanvas.height);
+    const bTargetH = badgeCanvas.height * 0.92;
+    const bTargetW = Math.min(badgeCanvas.width * 0.92, bTargetH * (cropW / cropH));
+    bCtx.drawImage(
+      logoImg,
+      minX,
+      minY,
+      cropW,
+      cropH,
+      (badgeCanvas.width - bTargetW) / 2,
+      (badgeCanvas.height - bTargetH) / 2,
+      bTargetW,
+      bTargetH
+    );
+    schoolLogoBadgeTex.needsUpdate = true;
+  };
+  logoImg.src = '/assets/aistudio/____________________95e9c395.png';
+
+  return {
+    grassCampus: std({ color: 0x7fd163, roughness: 0.92, metalness: 0.0 }),
+    grassOuter: std({ color: 0x97d678, roughness: 0.95, metalness: 0.0 }),
+    pavement: std({ color: 0xddd7cb, roughness: 0.88, metalness: 0.0 }),
+    plazaTile: std({ color: 0xeae5db, roughness: 0.82, metalness: 0.0 }),
+    road: std({ color: 0x333b48, roughness: 0.86, metalness: 0.02 }),
+    curbRedWhite: std({ map: curbTex, roughness: 0.75, metalness: 0.0 }),
+    water: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        roughness: 0.18,
+        metalness: 0.12,
+        flatShading: true,
+      })
+    ),
+
+    wallCream: std({ color: 0xfdf3e3, roughness: 0.78, metalness: 0.02 }),
+    wallPeachBrick: std({ color: 0xf5c9a9, roughness: 0.76, metalness: 0.02 }),
+    wallDarkBrick: std({ color: 0xa63f2e, roughness: 0.8, metalness: 0.03 }),
+    wallLightBlue: std({ color: 0xa5d8f3, roughness: 0.74, metalness: 0.03 }),
+    wallWoodDark: std({ color: 0x9c6234, roughness: 0.82, metalness: 0.0 }),
+    wallMatteBlack: std({ color: 0x22262f, roughness: 0.85, metalness: 0.08 }),
+    wallConcrete: std({ color: 0xb8bec6, roughness: 0.88, metalness: 0.02 }),
+    wallWhite: std({ color: 0xf8fafc, roughness: 0.75, metalness: 0.02 }),
+    wallLavender: std({ color: 0xe6dff0, roughness: 0.76, metalness: 0.02 }),
+    wallKhmerBrick: std({ color: 0xc2543d, roughness: 0.82, metalness: 0.03 }),
+
+    roofOrangeTile: std({ color: 0xe06d44, roughness: 0.62, metalness: 0.06 }),
+    roofMaroon: std({ color: 0x8f2d3e, roughness: 0.6, metalness: 0.06 }),
+    roofSilverMetal: std({ color: 0xd1d9e4, roughness: 0.32, metalness: 0.52 }),
+    roofBlueMetal: std({ color: 0x1d4ed8, roughness: 0.36, metalness: 0.25 }),
+    roofLightBlueAwning: std({ color: 0x60a5fa, roughness: 0.42, metalness: 0.18 }),
+    roofDarkGrey: std({ color: 0x525866, roughness: 0.68, metalness: 0.12 }),
+    roofTeal: std({ color: 0x14b8a6, roughness: 0.45, metalness: 0.2 }),
+    roofRedSala: std({ color: 0xb91c1c, roughness: 0.52, metalness: 0.08 }),
+    roofMatteBlack: std({ color: 0x181b20, roughness: 0.72, metalness: 0.15 }),
+
+    windowGlass: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b82f6,
+        emissive: 0x1e3a8a,
+        emissiveIntensity: 0.18,
+        roughness: 0.15,
+        metalness: 0.35,
+      })
+    ),
+    goldTrim: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        roughness: 0.22,
+        metalness: 0.78,
+        flatShading: true,
+      })
+    ),
+    steelBlue: std({ color: 0x2563eb, roughness: 0.38, metalness: 0.55 }),
+    steelSilver: std({ color: 0x94a3b8, roughness: 0.3, metalness: 0.65 }),
+    heartRed: std({ color: 0xe11d48, roughness: 0.32, metalness: 0.08 }),
+    safetyOrange: std({ color: 0xf97316, roughness: 0.55, metalness: 0.05 }),
+    soilBrown: std({ color: 0x7c5338, roughness: 0.94, metalness: 0.0 }),
+    rockGrey: std({ color: 0x6b7280, roughness: 0.9, metalness: 0.04 }),
+    waterfallStream: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.22,
+        roughness: 0.12,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.88,
+        flatShading: true,
+      })
+    ),
+    waterfallFoam: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xe0f2fe,
+        emissive: 0xbae6fd,
+        emissiveIntensity: 0.28,
+        roughness: 0.25,
+        flatShading: true,
+      })
+    ),
+    foliageDark: std({ color: 0x3f8f3b, roughness: 0.88, metalness: 0.0 }),
+    foliageLight: std({ color: 0x68c14b, roughness: 0.86, metalness: 0.0 }),
+    trunkWood: std({ color: 0x785032, roughness: 0.92, metalness: 0.0 }),
+
+    footballPitchMat: std({ map: footballTex, roughness: 0.88, metalness: 0.0 }),
+    basketballCourtMat: std({ map: basketTex, roughness: 0.6, metalness: 0.05 }),
+    volleyballCourtMat: std({ map: volleyTex, roughness: 0.6, metalness: 0.05 }),
+    schoolSignMat: std({ map: schoolSignTex, roughness: 0.45, metalness: 0.2 }),
+    dome2FasciaMat: std({ map: dome2Tex, roughness: 0.45, metalness: 0.15 }),
+    bldg5SignMat: std({ map: bldg5Tex, roughness: 0.7, metalness: 0.05 }),
+    cafeSignMat: std({ map: cafeTex, roughness: 0.55, metalness: 0.1 }),
+    thaiFlagMat: regMat(
+      new THREE.MeshStandardMaterial({
+        map: flagTex,
+        side: THREE.DoubleSide,
+        roughness: 0.7,
+      })
+    ),
+    infirmaryCrossMat: std({ map: infirmaryTex, roughness: 0.5 }),
+    concreteRoadMat: std({ map: concreteRoadTex, roughness: 0.88, metalness: 0.02 }),
+    bldg5WaterfallMat: std({ map: bldg5WaterfallTex, roughness: 0.65, metalness: 0.05 }),
+    prSignMat: std({ map: prSignTex, roughness: 0.5, metalness: 0.1 }),
+    schoolLogoBadgeMat: regMat(
+      new THREE.MeshStandardMaterial({
+        map: schoolLogoBadgeTex,
+        transparent: true,
+        alphaTest: 0.15,
+        side: THREE.DoubleSide,
+        roughness: 0.45,
+        metalness: 0.15,
+      })
+    ),
+    gate2SignMat: std({ map: gate2SignTex, roughness: 0.45, metalness: 0.15 }),
+    tvScreenMat: regMat(
+      new THREE.MeshStandardMaterial({
+        map: tvScreenTex,
+        emissive: 0x0ea5e9,
+        emissiveMap: tvScreenTex,
+        emissiveIntensity: 0.35,
+        roughness: 0.25,
+      })
+    ),
+    flowerRed: std({ color: 0xf43f5e, roughness: 0.7 }),
+    flowerYellow: std({ color: 0xfacc15, roughness: 0.7 }),
+    flowerPink: std({ color: 0xf472b6, roughness: 0.7 }),
+    runningTrackMat: std({ color: 0xd9534f, roughness: 0.85, metalness: 0.02 }),
+    cyclingTrackMat: std({ color: 0x0d9488, roughness: 0.82, metalness: 0.03 }),
+    soccerBallMat: std({ map: soccerBallTex, roughness: 0.45, metalness: 0.05 }),
+    basketballMat: std({ map: basketballTex, roughness: 0.55, metalness: 0.02 }),
+    volleyballMat: std({ map: volleyballTex, roughness: 0.45, metalness: 0.05 }),
+    lgbtRestroomSignMat: std({ map: lgbtRestroomSignTex, roughness: 0.48, metalness: 0.08 }),
+    shopsSignMat: std({ map: shopsSignTex, roughness: 0.45, metalness: 0.08 }),
+    chineseHouseSignMat: std({ map: chineseHouseSignTex, roughness: 0.45, metalness: 0.12 }),
+    teacherHouseSignMat: std({ map: teacherHouseSignTex, roughness: 0.48, metalness: 0.08 }),
+    sundewCafeSignMat: std({ map: sundewCafeSignTex, roughness: 0.45, metalness: 0.1 }),
+    sportsDayBannerMat: std({ map: sportsDayBannerTex, roughness: 0.45, metalness: 0.12 }),
+    bldg6ParkingSignMat: std({ map: bldg6ParkingSignTex, roughness: 0.4, metalness: 0.15 }),
+    lampGlowMat: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xfef3c7,
+        emissive: 0xfbbf24,
+        emissiveIntensity: 0.12,
+        roughness: 0.25,
+        flatShading: true,
+      })
+    ),
+    buildingLightMat: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xfffbeb,
+        emissive: 0xfef08a,
+        emissiveIntensity: 0.08,
+        roughness: 0.2,
+        flatShading: true,
+      })
+    ),
+    domeLightMat: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        emissive: 0xe0f2fe,
+        emissiveIntensity: 0.1,
+        roughness: 0.18,
+        flatShading: true,
+      })
+    ),
+    cafeGlowMat: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffedd5,
+        emissive: 0xfb923c,
+        emissiveIntensity: 0.1,
+        roughness: 0.25,
+        flatShading: true,
+      })
+    ),
+    parkLampMat: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xfef9c3,
+        emissive: 0xfde047,
+        emissiveIntensity: 0.12,
+        roughness: 0.22,
+        flatShading: true,
+      })
+    ),
+    haloWarmMat: regMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    ),
+    haloCoolMat: regMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xbae6fd,
+        transparent: true,
+        opacity: 0.32,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    ),
+    cloudMat: std({ color: 0xffffff, roughness: 0.9 }),
+
+    getColorMat,
+    disposeAll: () => {
+      materials.forEach((m) => m.dispose());
+      textures.forEach((t) => t.dispose());
+    },
+  };
+}
