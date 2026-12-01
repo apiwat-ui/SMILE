@@ -314,9 +314,11 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     scene.environment = envTex;
     pmremGenerator.dispose();
 
-    // Camera & OrbitControls
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 750);
-    camera.position.copy(OVERVIEW_CAM);
+    // Camera & OrbitControls (widen vertical FOV slightly on portrait viewports so buildings fit cleanly)
+    const camera = new THREE.PerspectiveCamera(width < height ? 52 : 42, width / height, 0.5, 750);
+    camera.position.copy(
+      autoPreviewModeRef.current === 'orbit360' ? AERIAL_ORBIT_CAM : OVERVIEW_CAM
+    );
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.copy(OVERVIEW_TARGET);
@@ -452,6 +454,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       if (!container) return;
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
+      camera.fov = w < h ? 52 : 42;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -841,14 +844,14 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
               type="button"
               onClick={() => onSelectLocation(loc.id)}
               style={{ opacity: 0, left: 0, top: 0 }}
-              className={`absolute flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold shadow-md transition-colors duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-500 ${
+              className={`absolute flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold shadow-md transition-colors duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400 ${
                 isSelected
-                  ? 'z-30 border-amber-400 bg-slate-900 text-amber-300 shadow-lg'
-                  : 'z-20 border-slate-200 bg-white/95 text-slate-800 hover:border-blue-500 hover:bg-blue-50 hover:text-blue-900'
+                  ? 'z-30 border-sky-400/80 bg-slate-950/95 text-sky-200 shadow-[0_8px_24px_rgba(56,189,248,0.25)]'
+                  : 'z-20 border-white/15 bg-slate-950/88 text-slate-100 hover:border-sky-400/60 hover:bg-slate-900/95 hover:text-white'
               }`}
             >
               <span
-                className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm"
+                className="inline-block h-2 w-2 shrink-0 rounded-xs"
                 style={{ backgroundColor: loc.accentColor }}
                 aria-hidden="true"
               />

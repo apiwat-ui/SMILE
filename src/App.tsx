@@ -16,10 +16,10 @@ import { CAMPUS_LOCATIONS, CampusZone } from './data/campusLocations';
 export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeZone, setActiveZone] = useState<CampusZone>('all');
-  const [labelMode, setLabelMode] = useState<LabelMode>('priority');
-  const [lightingMode, setLightingMode] = useState<LightingMode>('day');
-  const [autoPreviewMode, setAutoPreviewMode] = useState<AutoPreviewMode>('off');
-  const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
+  const [labelMode, setLabelMode] = useState<LabelMode>('hidden');
+  const [lightingMode, setLightingMode] = useState<LightingMode>('evening');
+  const [autoPreviewMode, setAutoPreviewMode] = useState<AutoPreviewMode>('orbit360');
+  const [dockCollapsed, setDockCollapsed] = useState<boolean>(true);
   const [resetToken, setResetToken] = useState<number>(0);
   const [webglError, setWebglError] = useState<string | null>(null);
 
@@ -125,12 +125,12 @@ export default function App() {
         : 'bg-sky-100';
 
   return (
-    <main className={`relative h-screen w-screen overflow-hidden ${bgClass}`}>
+    <main className={`relative h-[100dvh] w-screen overflow-hidden ${bgClass}`}>
       {webglError ? (
         <div className="flex h-full w-full items-center justify-center p-6">
-          <div className="max-w-md rounded-xl border border-slate-200 bg-white p-6 text-center shadow-md">
-            <h1 className="text-lg font-bold text-slate-900">โรงเรียนนางรอง — แผนที่ 3 มิติ</h1>
-            <p className="mt-2 text-sm text-slate-600">{webglError}</p>
+          <div className="max-w-md rounded-2xl border border-white/15 bg-[#090e1a]/95 p-6 text-center shadow-2xl">
+            <h1 className="font-display text-lg font-bold text-white">โรงเรียนนางรอง — แผนที่ 3 มิติ</h1>
+            <p className="mt-2 text-sm text-slate-300">{webglError}</p>
           </div>
         </div>
       ) : (

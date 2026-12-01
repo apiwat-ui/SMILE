@@ -2814,11 +2814,51 @@ export function buildNangrongCampus(
     apron.receiveShadow = true;
     g.add(apron);
 
-    // Parking bay white stripe dividers (6 bays along Z)
+    // Asphalt entrance approach & sloped ramp connecting West Road (x=-60) up into the garage apron
+    const approachApron = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.14, garageLen + 0.8), mats.road);
+    approachApron.position.set(garageW / 2 + 0.9, 0.07, 0);
+    approachApron.receiveShadow = true;
+    g.add(approachApron);
+
+    const entryRamp = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, garageLen + 0.4), mats.wallConcrete);
+    entryRamp.position.set(garageW / 2 + 0.25, 0.11, 0);
+    entryRamp.rotation.z = 0.09;
+    entryRamp.receiveShadow = true;
+    g.add(entryRamp);
+
+    // Yellow-black ramp edge markings + entry arrow chevrons along the driveway threshold
+    for (let rz = -10.5; rz <= 10.5; rz += 1.4) {
+      const strip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.02, 0.72),
+        Math.round(rz * 10) % 28 === 0 ? mats.goldTrim : mats.wallMatteBlack
+      );
+      strip.position.set(garageW / 2 + 0.35, 0.155, rz);
+      g.add(strip);
+    }
+
+    // Complete U-shaped parking bay lines (เส้นจอดรถ 5 ช่องจอด)
     for (let bz = -10.5; bz <= 10.5; bz += 4.2) {
-      const line = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.02, 0.14), mats.wallWhite);
-      line.position.set(0.3, 0.15, bz);
+      const line = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.02, 0.16), mats.wallWhite);
+      line.position.set(0.35, 0.15, bz);
       g.add(line);
+    }
+    const backLine = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 21.16), mats.wallWhite);
+    backLine.position.set(-2.0, 0.15, 0);
+    const frontDashLine = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 21.16), mats.goldTrim);
+    frontDashLine.position.set(2.7, 0.15, 0);
+    g.add(backLine, frontDashLine);
+
+    for (let i = 0; i < 5; i++) {
+      const bayZ = -8.4 + i * 4.2;
+      const stop = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 1.8), mats.wallMatteBlack);
+      stop.position.set(-1.55, 0.19, bayZ);
+      const stopAccent = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.11, 0.9), mats.goldTrim);
+      stopAccent.position.set(-1.55, 0.19, bayZ);
+      const arrowStem = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.02, 0.18), mats.wallWhite);
+      arrowStem.position.set(3.65, 0.15, bayZ);
+      const arrowHead = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.02, 0.45), mats.wallWhite);
+      arrowHead.position.set(3.15, 0.15, bayZ);
+      g.add(stop, stopAccent, arrowStem, arrowHead);
     }
 
     // Steel columns along wall side & road side supporting sloped metal carport roof
@@ -3259,26 +3299,57 @@ export function buildNangrongCampus(
     apron.receiveShadow = true;
     g.add(apron);
 
+    // Approach road branching from the Alley Road (x=14 -> x=16.5) across the front of all 7 bays
+    const approachRoad = new THREE.Mesh(new THREE.BoxGeometry(36.8, 0.1, 3.1), mats.road);
+    approachRoad.position.set(-7.9, 0.1, -4.8);
+    approachRoad.receiveShadow = true;
+    g.add(approachRoad);
+
+    // White edge lines & dashed center line along the garage access road
+    const roadEdgeS = new THREE.Mesh(new THREE.BoxGeometry(36.8, 0.02, 0.18), mats.wallWhite);
+    roadEdgeS.position.set(-7.9, 0.155, -6.22);
+    const roadEdgeN = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.02, 0.18), mats.wallWhite);
+    roadEdgeN.position.set(-20.9, 0.155, -3.38);
+    g.add(roadEdgeS, roadEdgeN);
+    for (let rx = -24.5; rx <= 9.2; rx += 3.6) {
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.02, 0.16), mats.goldTrim);
+      dash.position.set(rx, 0.155, -4.8);
+      g.add(dash);
+    }
+
+    // Sloped concrete/asphalt entrance ramp (ทางขึ้นโรงจอดรถอาคาร 6) leading up onto the parking apron
+    const entryRamp = new THREE.Mesh(new THREE.BoxGeometry(23.4, 0.12, 1.05), mats.wallConcrete);
+    entryRamp.position.set(0, 0.11, -3.62);
+    entryRamp.rotation.x = -0.095;
+    entryRamp.receiveShadow = true;
+    g.add(entryRamp);
+
     // Raised walkway curb along Building 6 side (North z=+2.08) + side curbs
     const walkwayCurb = new THREE.Mesh(new THREE.BoxGeometry(apronW + 0.4, 0.18, 0.24), mats.wallConcrete);
     walkwayCurb.position.set(0, 0.12, 2.12);
     g.add(walkwayCurb);
 
-    // Subtle speed-bump / threshold strip along south drive-in edge (z=-3.25)
+    // Yellow-black ramp threshold strip + entry lane arrows along drive-in edge (z=-3.25)
     for (let sx = -10.8; sx <= 10.8; sx += 1.2) {
       const bump = new THREE.Mesh(
-        new THREE.BoxGeometry(0.95, 0.07, 0.28),
+        new THREE.BoxGeometry(0.95, 0.06, 0.28),
         Math.round(sx * 10) % 24 === 0 ? mats.goldTrim : mats.wallMatteBlack
       );
       bump.position.set(sx, 0.15, -3.22);
       g.add(bump);
     }
 
-    // 2) Crisp parking bay markings, painted floor accents, and black-and-yellow wheel stops (7 bays)
+    // 2) Crisp full-box parking bay markings, painted floor accents, and wheel stops (7 bays)
+    const frontBayBorder = new THREE.Mesh(new THREE.BoxGeometry(22.54, 0.02, 0.16), mats.goldTrim);
+    frontBayBorder.position.set(0, 0.158, -2.22);
+    const rearBayBorder = new THREE.Mesh(new THREE.BoxGeometry(22.54, 0.02, 0.16), mats.wallWhite);
+    rearBayBorder.position.set(0, 0.158, 1.88);
+    g.add(frontBayBorder, rearBayBorder);
+
     for (let i = 0; i <= 7; i++) {
       const lx = -11.2 + i * 3.2;
-      const line = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 4.1), mats.wallWhite);
-      line.position.set(lx, 0.16, -0.15);
+      const line = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.022, 4.24), mats.wallWhite);
+      line.position.set(lx, 0.16, -0.17);
       g.add(line);
 
       if (i < 7) {
@@ -3288,7 +3359,7 @@ export function buildNangrongCampus(
           new THREE.BoxGeometry(2.6, 0.015, 0.42),
           i === 0 || i === 6 ? mats.steelBlue : mats.wallConcrete
         );
-        bayPad.position.set(bx, 0.155, -2.05);
+        bayPad.position.set(bx, 0.155, -2.02);
         g.add(bayPad);
 
         // Two-tone safety wheel stop
@@ -3297,6 +3368,13 @@ export function buildNangrongCampus(
         const stopStripe = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.13, 0.26), mats.goldTrim);
         stopStripe.position.set(bx, 0.21, 1.52);
         g.add(stopBase, stopStripe);
+
+        // White painted entry arrow on approach lane pointing into each bay
+        const arrowStem = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 0.65), mats.wallWhite);
+        arrowStem.position.set(bx, 0.155, -4.35);
+        const arrowTip = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.02, 0.3), mats.wallWhite);
+        arrowTip.position.set(bx, 0.155, -3.95);
+        g.add(arrowStem, arrowTip);
       }
     }
 
@@ -3445,10 +3523,10 @@ export function buildNangrongCampus(
   }
 
   // 5.6 ตึกคหกรรม (1 ชั้น)
-  buildOneStoryUnit('home-econ', 22, -59, 9.5, 7.2, mats.wallCream, mats.roofDarkGrey);
+  buildOneStoryUnit('home-econ', 22, -60.8, 9.5, 7.2, mats.wallCream, mats.roofDarkGrey);
 
   // 5.7 ห้องน้ำชาย-หญิง (ยาวๆ 1 ชั้น)
-  buildOneStoryUnit('restrooms', 36, -61, 15, 5.5, mats.wallWhite, mats.roofLightBlueAwning);
+  buildOneStoryUnit('restrooms', 36, -62.2, 15, 5.5, mats.wallWhite, mats.roofLightBlueAwning);
 
   // 5.8 อาคาร 7 (1 ชั้น)
   buildOneStoryUnit('building-7', 34, -75, 18, 6.5, mats.wallCream, mats.roofTeal);
@@ -3736,11 +3814,68 @@ export function buildNangrongCampus(
       g.add(fb);
     }
 
+    // Gate 2 Asphalt Entrance Driveway + Sloped Ramp (ถนนทางเข้าและทางขึ้นโรงรถประตู 2)
+    // Connects Main Northern Road (world z=77 -> local z=+15) straight through Gate 2 up onto the motorcycle shed apron (local z=+6)
+    const gate2Road = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.1, 9.4), mats.road);
+    gate2Road.position.set(0, 0.1, 10.7);
+    gate2Road.receiveShadow = true;
+    g.add(gate2Road);
+
+    for (const rx of [-3.98, 3.98]) {
+      const sideEdge = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.12, 9.4), mats.wallWhite);
+      sideEdge.position.set(rx, 0.12, 10.7);
+      g.add(sideEdge);
+    }
+    for (let rz = 7.4; rz <= 14.4; rz += 2.2) {
+      const cDash = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.02, 1.1), mats.goldTrim);
+      cDash.position.set(0, 0.158, rz);
+      g.add(cDash);
+    }
+
+    // Sloped concrete entrance ramp bridging road up onto Gate 2 motorcycle garage platform
+    const shedRamp = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.14, 1.3), mats.wallConcrete);
+    shedRamp.position.set(0, 0.11, 6.2);
+    shedRamp.rotation.x = 0.095;
+    shedRamp.receiveShadow = true;
+    g.add(shedRamp);
+    for (let rx = -3.6; rx <= 3.6; rx += 0.9) {
+      const rampStrip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.65, 0.025, 0.24),
+        Math.round(rx * 10) % 18 === 0 ? mats.goldTrim : mats.wallMatteBlack
+      );
+      rampStrip.position.set(rx, 0.168, 5.75);
+      g.add(rampStrip);
+    }
+
     // Long motorcycle parking shelter centered in Gate 2 (โรงจอดรถจักรยานยนต์อยู่ตรงกลางประตู 2)
     const shedLen = 22;
     const floor = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.16, shedLen + 4), mats.pavement);
     floor.position.set(0, 0.08, -7);
+    floor.receiveShadow = true;
     g.add(floor);
+
+    // Asphalt center aisle + crisp white & yellow motorcycle parking bay lines (เส้นจอดรถจักรยานยนต์ทั้ง 2 ฝั่ง)
+    const motoAisle = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.02, shedLen + 2.6), mats.road);
+    motoAisle.position.set(0, 0.17, -6.8);
+    g.add(motoAisle);
+    for (let az = -17.0; az <= 4.5; az += 2.2) {
+      const aDash = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 1.1), mats.goldTrim);
+      aDash.position.set(0, 0.185, az);
+      g.add(aDash);
+    }
+    for (const sideSign of [-1, 1]) {
+      const innerLine = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 21.0), mats.goldTrim);
+      innerLine.position.set(sideSign * 1.25, 0.175, -6.5);
+      const outerLine = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 21.0), mats.wallWhite);
+      outerLine.position.set(sideSign * 3.55, 0.175, -6.5);
+      g.add(innerLine, outerLine);
+      for (let bz = -17.0; bz <= 4.0; bz += 2.1) {
+        const stallLine = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.02, 0.12), mats.wallWhite);
+        stallLine.position.set(sideSign * 2.4, 0.175, bz);
+        g.add(stallLine);
+      }
+    }
+
     for (let z = -15; z <= 3; z += 4.5) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.8, 6), mats.steelSilver);
       post.position.set(0, 1.4, z);
@@ -3760,14 +3895,14 @@ export function buildNangrongCampus(
       addHalo(g, 0, 2.68, mz, 0.7, mats.haloCoolMat);
     }
 
-    // Cute parked motorbikes
+    // Cute parked motorbikes neatly aligned inside the painted parking stalls
     const bikeColors = [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0x1e293b];
     for (let i = 0; i < 8; i++) {
       const bike = new THREE.Mesh(
         new THREE.BoxGeometry(1.4, 0.85, 0.55),
         new THREE.MeshStandardMaterial({ color: bikeColors[i % bikeColors.length], flatShading: true })
       );
-      bike.position.set(i % 2 === 0 ? -1.8 : 1.8, 0.55, -14 + Math.floor(i / 2) * 4.2);
+      bike.position.set(i % 2 === 0 ? -2.35 : 2.35, 0.58, -15.95 + Math.floor(i / 2) * 4.2);
       g.add(bike);
     }
 
