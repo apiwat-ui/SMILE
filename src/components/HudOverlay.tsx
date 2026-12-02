@@ -14,6 +14,7 @@ import {
   RotateCw,
   Sun,
   Sunset,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -24,6 +25,7 @@ import {
   CampusZone,
   ZONE_TABS,
 } from '../data/campusLocations';
+import { VisitorStats } from '../hooks/useVisitorStats';
 import { AutoPreviewMode, LabelMode, LightingMode } from './SchoolMapCanvas';
 
 interface HudOverlayProps {
@@ -34,6 +36,7 @@ interface HudOverlayProps {
   autoPreviewMode: AutoPreviewMode;
   dockCollapsed: boolean;
   musicEnabled: boolean;
+  visitorStats: VisitorStats;
   onSelectLocation: (id: string | null) => void;
   onChangeZone: (zone: CampusZone) => void;
   onChangeLabelMode: (mode: LabelMode) => void;
@@ -53,6 +56,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   autoPreviewMode,
   dockCollapsed,
   musicEnabled,
+  visitorStats,
   onSelectLocation,
   onChangeZone,
   onChangeLabelMode,
@@ -168,88 +172,135 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </button>
         </div>
 
-        {/* Desktop & Tablet Info Card (Top-Right, md and up) */}
-        {selectedLocation && (
-          <aside
-            aria-label="ข้อมูลสถานที่"
-            className="pointer-events-auto hidden w-80 rounded-2xl border border-white/15 bg-[#090e1a]/92 p-4 text-slate-100 shadow-[0_20px_50px_rgba(2,6,23,0.55)] md:block lg:w-[360px]"
+        {/* Top-Right Stack: Live Visitor Stats + Desktop/Tablet Location Info Card */}
+        <div className="pointer-events-none flex flex-col items-end gap-2.5">
+          {/* Modern Live Visitor & Total Visits Widget */}
+          <section
+            aria-label="สถิติผู้เข้าชมเว็บไซต์"
+            className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-white/15 bg-[#090e1a]/90 px-3 py-2 text-slate-100 shadow-[0_14px_38px_rgba(2,6,23,0.45)] backdrop-blur-md sm:gap-4 sm:px-4 sm:py-2.5"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 text-xs text-slate-400">
-                  <span>{selectedLocation.zoneLabel}</span>
-                  {selectedLocation.floors && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>{selectedLocation.floors}</span>
-                    </>
-                  )}
-                  <span aria-hidden="true">·</span>
-                  <span className="font-display tabular-nums text-sky-300">{formattedCounter}</span>
+            <div className="flex items-center gap-2">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-400/35 bg-emerald-500/15 text-emerald-300 sm:h-9 sm:w-9">
+                <Users className="h-4 w-4" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 leading-tight">
+                <div className="text-[10px] font-medium text-slate-400 whitespace-nowrap sm:text-[11px]">
+                  <span className="sm:hidden">ดูอยู่</span>
+                  <span className="hidden sm:inline">กำลังดูอยู่ตอนนี้</span>
                 </div>
-                <h2 className="font-display mt-1 text-base font-bold leading-snug text-white">
-                  {selectedLocation.name}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => onSelectLocation(null)}
-                aria-label="ปิดข้อมูลสถานที่"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 transition-colors duration-150 hover:border-white/25 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <p className="mt-2.5 text-xs leading-relaxed text-slate-300">
-              {selectedLocation.description}
-            </p>
-
-            {selectedLocation.highlights.length > 0 && (
-              <ul className="mt-3 space-y-1.5 border-t border-white/10 pt-3 text-xs text-slate-200">
-                {selectedLocation.highlights.map((item) => (
-                  <li key={item} className="flex items-center gap-2">
-                    <span
-                      className="inline-block h-1.5 w-1.5 shrink-0 rounded-xs"
-                      style={{ backgroundColor: selectedLocation.accentColor }}
-                      aria-hidden="true"
-                    />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-white/10 pt-3">
-              <button
-                type="button"
-                onClick={onResetOverview}
-                className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors duration-150 hover:bg-white/10 hover:text-white whitespace-nowrap shrink-0"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>ภาพรวม</span>
-              </button>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleStep(-1)}
-                  className="flex min-h-[36px] items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-colors duration-150 hover:bg-white/10 hover:text-white whitespace-nowrap shrink-0"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                  <span>ก่อนหน้า</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleStep(1)}
-                  className="flex min-h-[36px] items-center gap-1 rounded-xl border border-sky-400/50 bg-sky-500/20 px-3 py-1.5 text-xs font-semibold text-sky-200 transition-colors duration-150 hover:bg-sky-500/30 hover:text-white whitespace-nowrap shrink-0"
-                >
-                  <span>ถัดไป</span>
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
+                <div className="font-display text-sm font-bold tracking-tight tabular-nums text-emerald-300 whitespace-nowrap sm:text-base">
+                  {visitorStats.activeViewers !== null
+                    ? visitorStats.activeViewers.toLocaleString('th-TH')
+                    : '—'}
+                  <span className="ml-1 text-[11px] font-medium text-slate-400">คน</span>
+                </div>
               </div>
             </div>
-          </aside>
-        )}
+
+            <div className="h-7 w-px shrink-0 bg-white/15" aria-hidden="true" />
+
+            <div className="flex items-center gap-2">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-sky-400/35 bg-sky-500/15 text-sky-300 sm:h-9 sm:w-9">
+                <Eye className="h-4 w-4" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 leading-tight">
+                <div className="text-[10px] font-medium text-slate-400 whitespace-nowrap sm:text-[11px]">
+                  <span className="sm:hidden">ทั้งหมด</span>
+                  <span className="hidden sm:inline">เข้าชมทั้งหมด</span>
+                </div>
+                <div className="font-display text-sm font-bold tracking-tight tabular-nums text-sky-200 whitespace-nowrap sm:text-base">
+                  {visitorStats.totalVisits !== null
+                    ? visitorStats.totalVisits.toLocaleString('th-TH')
+                    : '—'}
+                  <span className="ml-1 text-[11px] font-medium text-slate-400">ครั้ง</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Desktop & Tablet Info Card (md and up) */}
+          {selectedLocation && (
+            <aside
+              aria-label="ข้อมูลสถานที่"
+              className="pointer-events-auto hidden w-80 rounded-2xl border border-white/15 bg-[#090e1a]/92 p-4 text-slate-100 shadow-[0_20px_50px_rgba(2,6,23,0.55)] md:block lg:w-[360px]"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-xs text-slate-400">
+                    <span>{selectedLocation.zoneLabel}</span>
+                    {selectedLocation.floors && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{selectedLocation.floors}</span>
+                      </>
+                    )}
+                    <span aria-hidden="true">·</span>
+                    <span className="font-display tabular-nums text-sky-300">{formattedCounter}</span>
+                  </div>
+                  <h2 className="font-display mt-1 text-base font-bold leading-snug text-white">
+                    {selectedLocation.name}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSelectLocation(null)}
+                  aria-label="ปิดข้อมูลสถานที่"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 transition-colors duration-150 hover:border-white/25 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <p className="mt-2.5 text-xs leading-relaxed text-slate-300">
+                {selectedLocation.description}
+              </p>
+
+              {selectedLocation.highlights.length > 0 && (
+                <ul className="mt-3 space-y-1.5 border-t border-white/10 pt-3 text-xs text-slate-200">
+                  {selectedLocation.highlights.map((item) => (
+                    <li key={item} className="flex items-center gap-2">
+                      <span
+                        className="inline-block h-1.5 w-1.5 shrink-0 rounded-xs"
+                        style={{ backgroundColor: selectedLocation.accentColor }}
+                        aria-hidden="true"
+                      />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-white/10 pt-3">
+                <button
+                  type="button"
+                  onClick={onResetOverview}
+                  className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors duration-150 hover:bg-white/10 hover:text-white whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>ภาพรวม</span>
+                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleStep(-1)}
+                    className="flex min-h-[36px] items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-colors duration-150 hover:bg-white/10 hover:text-white whitespace-nowrap shrink-0"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <span>ก่อนหน้า</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleStep(1)}
+                    className="flex min-h-[36px] items-center gap-1 rounded-xl border border-sky-400/50 bg-sky-500/20 px-3 py-1.5 text-xs font-semibold text-sky-200 transition-colors duration-150 hover:bg-sky-500/30 hover:text-white whitespace-nowrap shrink-0"
+                  >
+                    <span>ถัดไป</span>
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </aside>
+          )}
+        </div>
       </div>
 
       {/* Bottom Spatial Area: Mobile Compact Location Sheet + Unified 2030 Control Dock */}

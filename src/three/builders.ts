@@ -3537,26 +3537,163 @@ export function buildNangrongCampus(
     plinth.position.y = 0.25;
     g.add(plinth);
 
-    // Main silver long hall with long continuous glass side walls (ด้านข้างเป็นกระจกยาวๆ)
-    const hall = new THREE.Mesh(new THREE.BoxGeometry(17.5, 6.5, 15.5), mats.wallCream);
-    hall.position.set(0, 3.75, -2.5);
-    g.add(hall);
+    // Open-interior Auditorium hall (panoramic clear glass side walls + skylight roof so the giant LED movie screen is clearly visible)
+    const hallFloor = new THREE.Mesh(new THREE.BoxGeometry(17.4, 0.16, 15.4), mats.wallWoodDark);
+    hallFloor.position.set(0, 0.56, -2.5);
+    g.add(hallFloor);
 
-    for (const sideX of [-8.76, 8.76]) {
-      const longGlass = new THREE.Mesh(new THREE.BoxGeometry(0.18, 4.6, 13.8), mats.windowGlass);
-      longGlass.position.set(sideX, 3.65, -2.5);
-      g.add(longGlass);
+    // Central red cinema carpet aisle leading toward the stage
+    const hallCarpet = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.04, 11.8), mats.roofMaroon);
+    hallCarpet.position.set(0, 0.65, -0.7);
+    g.add(hallCarpet);
+
+    // Solid back wall adjoining the Table Tennis Arena (local z = -10.12 -> world x = 38.62)
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(17.5, 6.5, 0.28), mats.wallCream);
+    backWall.position.set(0, 3.75, -10.12);
+    g.add(backWall);
+
+    const backGableWall = createGableRoof(17.5, 4.2, 0.28, mats.wallCream);
+    backGableWall.position.set(0, 7.0, -10.12);
+    g.add(backGableWall);
+
+    // Front partition walls flanking the portico entrance + clear glass transom above doorway
+    for (const fx of [-6.05, 6.05]) {
+      const fWall = new THREE.Mesh(new THREE.BoxGeometry(5.4, 6.5, 0.28), mats.wallCream);
+      fWall.position.set(fx, 3.75, 5.12);
+      g.add(fWall);
+    }
+    const frontHeader = new THREE.Mesh(new THREE.BoxGeometry(6.7, 1.8, 0.28), mats.wallCream);
+    frontHeader.position.set(0, 6.1, 5.12);
+    g.add(frontHeader);
+
+    // Corner structural pillars
+    for (const cx of [-8.55, 8.55]) {
+      for (const cz of [-9.95, 5.0]) {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.45, 6.5, 0.45), mats.wallCream);
+        col.position.set(cx, 3.75, cz);
+        g.add(col);
+      }
+    }
+
+    // Low dado walls + tall crystal-clear panoramic glass along both sides (local x = ±8.66)
+    for (const sideX of [-8.66, 8.66]) {
+      const dado = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.95, 15.0), mats.wallCream);
+      dado.position.set(sideX, 0.98, -2.5);
+      const longGlass = new THREE.Mesh(new THREE.BoxGeometry(0.12, 5.45, 14.4), mats.clearGalleryGlass);
+      longGlass.position.set(sideX, 4.18, -2.5);
+      longGlass.userData.noShadow = true;
+      g.add(dado, longGlass);
       // Slim cream vertical window mullions along glass side walls
       for (let mz = -8.2; mz <= 3.2; mz += 2.85) {
-        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.24, 4.8, 0.24), mats.wallCream);
-        mullion.position.set(sideX, 3.65, mz);
+        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.22, 5.5, 0.22), mats.wallCream);
+        mullion.position.set(sideX, 4.18, mz);
         g.add(mullion);
       }
     }
 
-    const hallRoof = createGableRoof(19.5, 4.2, 16.5, mats.roofSilverMetal);
-    hallRoof.position.set(0, 7.0, -2.5);
-    g.add(hallRoof);
+    // Raised stage & Giant LED Cinema Screen mounted on the wall adjoining the Table Tennis Arena
+    const stageDeck = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.72, 3.3), mats.wallWoodDark);
+    stageDeck.position.set(0, 0.96, -8.3);
+    const stageTrim = new THREE.Mesh(new THREE.BoxGeometry(15.26, 0.14, 0.14), mats.goldTrim);
+    stageTrim.position.set(0, 1.26, -6.66);
+    const acousticBackdrop = new THREE.Mesh(new THREE.BoxGeometry(16.2, 5.7, 0.16), mats.wallMatteBlack);
+    acousticBackdrop.position.set(0, 4.05, -9.9);
+    const ledBezel = new THREE.Mesh(new THREE.BoxGeometry(13.8, 5.25, 0.22), mats.roofMatteBlack);
+    ledBezel.position.set(0, 4.18, -9.76);
+    const ledGoldFrame = new THREE.Mesh(new THREE.BoxGeometry(14.0, 5.42, 0.14), mats.goldTrim);
+    ledGoldFrame.position.set(0, 4.18, -9.82);
+    const ledMovieScreen = new THREE.Mesh(new THREE.BoxGeometry(13.2, 4.8, 0.08), mats.movieScreenMat);
+    ledMovieScreen.position.set(0, 4.18, -9.62);
+    ledMovieScreen.userData.noShadow = true;
+    g.add(stageDeck, stageTrim, acousticBackdrop, ledGoldFrame, ledBezel, ledMovieScreen);
+
+    // Stage speaker towers & warm stage edge spots flanking the giant LED screen
+    for (const sx of [-7.42, 7.42]) {
+      const speaker = new THREE.Mesh(new THREE.BoxGeometry(0.88, 3.5, 0.68), mats.roofMatteBlack);
+      speaker.position.set(sx, 3.05, -9.35);
+      const spkTrim = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.14, 0.72), mats.steelBlue);
+      spkTrim.position.set(sx, 4.75, -9.35);
+      g.add(speaker, spkTrim);
+    }
+
+    // Cinema screen glow light illuminating the audience rows
+    const cinemaScreenGlow = new THREE.PointLight(0x7dd3fc, 12, 22, 1.3);
+    cinemaScreenGlow.position.set(0, 4.2, -5.8);
+    cinemaScreenGlow.castShadow = false;
+    g.add(cinemaScreenGlow);
+
+    // Tiered red cinema seating rows & seated students watching the movie
+    const seatRowsZ = [-4.6, -2.4, -0.2, 2.0];
+    seatRowsZ.forEach((rz, rIdx) => {
+      const riserH = 0.24 + rIdx * 0.22;
+      for (const side of [-1, 1]) {
+        const blockX = side * 4.35;
+        const riser = new THREE.Mesh(new THREE.BoxGeometry(5.6, riserH, 1.85), mats.wallWoodDark);
+        riser.position.set(blockX, 0.64 + riserH / 2, rz);
+        const seatBench = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.34, 0.75), mats.roofMaroon);
+        seatBench.position.set(blockX, 0.64 + riserH + 0.18, rz - 0.15);
+        const seatBack = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.62, 0.18), mats.roofMaroon);
+        seatBack.position.set(blockX, 0.64 + riserH + 0.52, rz + 0.26);
+        g.add(riser, seatBench, seatBack);
+
+        // Seated spectators watching the big LED screen (-Z direction)
+        for (const sxOff of [-1.7, 0.0, 1.65]) {
+          if ((rIdx + (sxOff > 0 ? 1 : 0)) % 4 === 3) continue; // natural spacing
+          const stud = new THREE.Group();
+          const bodyCol = mats.wallWhite;
+          const hairCol = mats.wallMatteBlack;
+          const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.48, 0.26), bodyCol);
+          torso.position.y = 0.24;
+          const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), mats.getColorMat(0xf5cfa0));
+          head.position.y = 0.62;
+          const hair = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.3), hairCol);
+          hair.position.set(0, 0.74, 0.02);
+          stud.add(torso, head, hair);
+          stud.position.set(blockX + sxOff, 0.64 + riserH + 0.32, rz - 0.1);
+          g.add(stud);
+        }
+      }
+    });
+
+    // Architectural Silver Metal & Skylight Gable Roof (lets elevated camera angles see inside to the LED screen!)
+    const hallHw = 9.75;
+    const hallRh = 4.2;
+    const hallDepth = 16.5;
+    const slopeLen = Math.hypot(hallHw, hallRh);
+    const slopeAng = Math.atan2(hallRh, hallHw);
+    for (const side of [-1, 1]) {
+      // Crystal-clear skylight roof panel
+      const skylight = new THREE.Mesh(
+        new THREE.BoxGeometry(slopeLen - 0.6, 0.1, hallDepth - 1.8),
+        mats.clearGalleryGlass
+      );
+      skylight.position.set(side * (hallHw / 2), 7.0 + hallRh / 2, -2.5);
+      skylight.rotation.z = -side * slopeAng;
+      skylight.userData.noShadow = true;
+      g.add(skylight);
+
+      // Lower eave silver metal border
+      const eave = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, 0.22, hallDepth),
+        mats.roofSilverMetal
+      );
+      eave.position.set(side * (hallHw - 0.6), 7.22, -2.5);
+      eave.rotation.z = -side * slopeAng;
+      g.add(eave);
+    }
+    // Silver ridge cap & front/back metal roof trusses
+    const ridgeCap = new THREE.Mesh(
+      new THREE.BoxGeometry(1.15, 0.26, hallDepth),
+      mats.roofSilverMetal
+    );
+    ridgeCap.position.set(0, 7.0 + hallRh - 0.05, -2.5);
+    g.add(ridgeCap);
+
+    for (const tz of [-10.0, -5.8, -1.2, 3.2, 5.1]) {
+      const truss = createGableRoof(19.5, 4.2, tz === -10.0 || tz === 5.1 ? 1.15 : 0.45, mats.roofSilverMetal);
+      truss.position.set(0, 7.0, tz);
+      g.add(truss);
+    }
 
     // Orange-brick Thai front portico & ornate royal entrance (+Z local -> faces Building 1 / Promenade)
     const porch = new THREE.Mesh(new THREE.BoxGeometry(15, 5.0, 5.2), mats.wallPeachBrick);

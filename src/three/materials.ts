@@ -96,6 +96,8 @@ export interface CampusMaterials {
   schoolBuildingLightMat: THREE.MeshStandardMaterial;
   schoolBuildingWindowMat: THREE.MeshStandardMaterial;
   setShowcaseWindowsMode: (mode: 'day' | 'evening' | 'night') => void;
+  movieScreenMat: THREE.MeshStandardMaterial;
+  updateMovieScreen: (elapsed: number) => void;
   lampGlowMat: THREE.MeshStandardMaterial;
   buildingLightMat: THREE.MeshStandardMaterial;
   domeLightMat: THREE.MeshStandardMaterial;
@@ -1755,6 +1757,266 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
       })
     ),
     cloudMat: std({ color: 0xffffff, roughness: 0.9 }),
+
+    ...(() => {
+      const mCanvas = document.createElement('canvas');
+      mCanvas.width = 512;
+      mCanvas.height = 256;
+      const mCtx = mCanvas.getContext('2d')!;
+      const movieTex = regTex(new THREE.CanvasTexture(mCanvas));
+      movieTex.colorSpace = THREE.SRGBColorSpace;
+      movieTex.anisotropy = maxAniso;
+
+      const drawMovieFrame = (elapsed: number) => {
+        const w = mCanvas.width;
+        const h = mCanvas.height;
+        const cycle = 21.0;
+        const tCycle = ((elapsed % cycle) + cycle) % cycle;
+        const sceneIdx = Math.floor(tCycle / 7.0); // 0: Sci-Fi, 1: Ocean Sunset, 2: Thai Festival Fireworks
+        const localT = (tCycle % 7.0) / 7.0;
+
+        mCtx.clearRect(0, 0, w, h);
+
+        if (sceneIdx === 0) {
+          // Scene 1: Cosmic Space Adventure
+          const bg = mCtx.createLinearGradient(0, 0, w, h);
+          bg.addColorStop(0, '#070b24');
+          bg.addColorStop(0.55, '#1e1b4b');
+          bg.addColorStop(1, '#312e81');
+          mCtx.fillStyle = bg;
+          mCtx.fillRect(0, 0, w, h);
+
+          // Nebula glow
+          const neb = mCtx.createRadialGradient(w * 0.72, h * 0.42, 10, w * 0.72, h * 0.42, 150);
+          neb.addColorStop(0, 'rgba(236, 72, 153, 0.48)');
+          neb.addColorStop(0.5, 'rgba(56, 189, 248, 0.25)');
+          neb.addColorStop(1, 'rgba(15, 23, 42, 0)');
+          mCtx.fillStyle = neb;
+          mCtx.fillRect(0, 0, w, h);
+
+          // Drifting stars
+          for (let i = 0; i < 42; i++) {
+            const sx = ((i * 73 + elapsed * (32 + (i % 4) * 14)) % (w + 20)) - 10;
+            const sy = 26 + ((i * 47) % (h - 52));
+            const r = 1 + (i % 3) * 0.7;
+            mCtx.fillStyle = i % 5 === 0 ? '#bae6fd' : '#ffffff';
+            mCtx.beginPath();
+            mCtx.arc(w - sx, sy, r, 0, Math.PI * 2);
+            mCtx.fill();
+          }
+
+          // Ringed Planet
+          const px = w * 0.74 - localT * 36;
+          const py = h * 0.46;
+          const pGrad = mCtx.createRadialGradient(px - 10, py - 10, 4, px, py, 34);
+          pGrad.addColorStop(0, '#fef08a');
+          pGrad.addColorStop(0.55, '#f59e0b');
+          pGrad.addColorStop(1, '#9a3412');
+          mCtx.fillStyle = pGrad;
+          mCtx.beginPath();
+          mCtx.arc(px, py, 32, 0, Math.PI * 2);
+          mCtx.fill();
+
+          mCtx.strokeStyle = 'rgba(253, 224, 71, 0.75)';
+          mCtx.lineWidth = 4;
+          mCtx.beginPath();
+          mCtx.ellipse(px, py, 56, 13, -0.28, 0, Math.PI * 2);
+          mCtx.stroke();
+
+          // Hero Spaceship banking across screen
+          const shipX = -40 + localT * (w + 100);
+          const shipY = h * 0.56 + Math.sin(elapsed * 3.1) * 18;
+          // Thruster trail
+          const trailGrad = mCtx.createLinearGradient(shipX - 90, shipY, shipX, shipY);
+          trailGrad.addColorStop(0, 'rgba(56, 189, 248, 0)');
+          trailGrad.addColorStop(1, 'rgba(56, 189, 248, 0.95)');
+          mCtx.strokeStyle = trailGrad;
+          mCtx.lineWidth = 6;
+          mCtx.beginPath();
+          mCtx.moveTo(shipX - 95, shipY);
+          mCtx.lineTo(shipX - 10, shipY);
+          mCtx.stroke();
+
+          mCtx.fillStyle = '#f8fafc';
+          mCtx.beginPath();
+          mCtx.moveTo(shipX + 26, shipY);
+          mCtx.lineTo(shipX - 18, shipY - 12);
+          mCtx.lineTo(shipX - 10, shipY);
+          mCtx.lineTo(shipX - 18, shipY + 12);
+          mCtx.closePath();
+          mCtx.fill();
+          mCtx.fillStyle = '#38bdf8';
+          mCtx.beginPath();
+          mCtx.ellipse(shipX + 2, shipY, 9, 4, 0, 0, Math.PI * 2);
+          mCtx.fill();
+        } else if (sceneIdx === 1) {
+          // Scene 2: Golden Ocean Sunset Adventure
+          const sky = mCtx.createLinearGradient(0, 0, 0, h * 0.68);
+          sky.addColorStop(0, '#4c1d95');
+          sky.addColorStop(0.45, '#e11d48');
+          sky.addColorStop(0.85, '#f97316');
+          sky.addColorStop(1, '#fde047');
+          mCtx.fillStyle = sky;
+          mCtx.fillRect(0, 0, w, h * 0.68);
+
+          // Glowing Setting Sun
+          const sunX = w * 0.5;
+          const sunY = h * 0.58 + Math.sin(localT * Math.PI) * -10;
+          const sunGlow = mCtx.createRadialGradient(sunX, sunY, 8, sunX, sunY, 72);
+          sunGlow.addColorStop(0, '#fffbeb');
+          sunGlow.addColorStop(0.45, '#fde047');
+          sunGlow.addColorStop(1, 'rgba(249, 115, 22, 0)');
+          mCtx.fillStyle = sunGlow;
+          mCtx.beginPath();
+          mCtx.arc(sunX, sunY, 72, 0, Math.PI * 2);
+          mCtx.fill();
+
+          // Ocean Waves
+          const sea = mCtx.createLinearGradient(0, h * 0.6, 0, h);
+          sea.addColorStop(0, '#0284c7');
+          sea.addColorStop(1, '#082f49');
+          mCtx.fillStyle = sea;
+          mCtx.fillRect(0, h * 0.6, w, h * 0.4);
+
+          for (let row = 0; row < 4; row++) {
+            const wy = h * 0.64 + row * 18;
+            mCtx.strokeStyle = row % 2 === 0 ? 'rgba(253, 224, 71, 0.55)' : 'rgba(125, 211, 252, 0.45)';
+            mCtx.lineWidth = 3;
+            mCtx.beginPath();
+            for (let x = 0; x <= w; x += 16) {
+              const yOff = Math.sin(x * 0.04 + elapsed * (2.6 + row * 0.4) + row) * 4;
+              if (x === 0) mCtx.moveTo(x, wy + yOff);
+              else mCtx.lineTo(x, wy + yOff);
+            }
+            mCtx.stroke();
+          }
+
+          // Gliding Adventure Ship
+          const boatX = w * 0.15 + localT * w * 0.7;
+          const boatY = h * 0.66 + Math.sin(elapsed * 3.0) * 3;
+          mCtx.fillStyle = '#0f172a';
+          mCtx.beginPath();
+          mCtx.moveTo(boatX - 28, boatY);
+          mCtx.lineTo(boatX + 30, boatY);
+          mCtx.lineTo(boatX + 20, boatY + 13);
+          mCtx.lineTo(boatX - 20, boatY + 13);
+          mCtx.closePath();
+          mCtx.fill();
+          mCtx.fillStyle = '#fef3c7';
+          mCtx.beginPath();
+          mCtx.moveTo(boatX - 2, boatY - 2);
+          mCtx.lineTo(boatX - 2, boatY - 38);
+          mCtx.lineTo(boatX + 24, boatY - 8);
+          mCtx.closePath();
+          mCtx.fill();
+        } else {
+          // Scene 3: Royal Festival Fireworks Finale
+          const night = mCtx.createLinearGradient(0, 0, 0, h);
+          night.addColorStop(0, '#020617');
+          night.addColorStop(0.7, '#0f172a');
+          night.addColorStop(1, '#1e1b4b');
+          mCtx.fillStyle = night;
+          mCtx.fillRect(0, 0, w, h);
+
+          // Sweeping stage spotlights
+          for (const [sx, hue] of [
+            [w * 0.2, 'rgba(56, 189, 248, 0.22)'],
+            [w * 0.8, 'rgba(251, 191, 36, 0.22)'],
+          ] as [number, string][]) {
+            const ang = Math.sin(elapsed * 1.9 + sx) * 0.35;
+            mCtx.fillStyle = hue;
+            mCtx.beginPath();
+            mCtx.moveTo(sx, h);
+            mCtx.lineTo(sx + Math.sin(ang) * 200 - 45, 0);
+            mCtx.lineTo(sx + Math.sin(ang) * 200 + 45, 0);
+            mCtx.closePath();
+            mCtx.fill();
+          }
+
+          // Animated Fireworks Bursts
+          const bursts: [number, number, string, number][] = [
+            [w * 0.26, h * 0.34, '#fbbf24', 0],
+            [w * 0.54, h * 0.28, '#f43f5e', 0.33],
+            [w * 0.78, h * 0.38, '#38bdf8', 0.66],
+          ];
+          for (const [bx, by, col, off] of bursts) {
+            const age = (elapsed * 0.65 + off) % 1;
+            const rad = 8 + age * 52;
+            mCtx.globalAlpha = Math.max(0, 1 - age * 0.9);
+            mCtx.strokeStyle = col;
+            mCtx.fillStyle = col;
+            for (let k = 0; k < 12; k++) {
+              const a = (k / 12) * Math.PI * 2;
+              mCtx.lineWidth = 2.5;
+              mCtx.beginPath();
+              mCtx.moveTo(bx + Math.cos(a) * (rad * 0.45), by + Math.sin(a) * (rad * 0.45));
+              mCtx.lineTo(bx + Math.cos(a) * rad, by + Math.sin(a) * rad);
+              mCtx.stroke();
+              mCtx.beginPath();
+              mCtx.arc(bx + Math.cos(a) * rad, by + Math.sin(a) * rad, 2.4, 0, Math.PI * 2);
+              mCtx.fill();
+            }
+            mCtx.globalAlpha = 1;
+          }
+
+          // Golden Pavilion Silhouette at horizon
+          mCtx.fillStyle = '#090d16';
+          mCtx.fillRect(0, h - 54, w, 54);
+          mCtx.fillStyle = '#f59e0b';
+          mCtx.beginPath();
+          mCtx.moveTo(w * 0.5, h - 102);
+          mCtx.lineTo(w * 0.5 - 46, h - 54);
+          mCtx.lineTo(w * 0.5 + 46, h - 54);
+          mCtx.closePath();
+          mCtx.fill();
+        }
+
+        // Cinema 21:9 letterbox bars & crisp NOW SHOWING tag
+        mCtx.fillStyle = '#020617';
+        mCtx.fillRect(0, 0, w, 20);
+        mCtx.fillRect(0, h - 20, w, 20);
+
+        mCtx.fillStyle = 'rgba(244, 63, 94, 0.92)';
+        mCtx.fillRect(14, 4, 86, 12);
+        mCtx.fillStyle = '#ffffff';
+        mCtx.font = 'bold 9px sans-serif';
+        mCtx.textAlign = 'center';
+        mCtx.textBaseline = 'middle';
+        mCtx.fillText('▶ NOW SHOWING', 57, 10);
+
+        mCtx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+        mCtx.textAlign = 'right';
+        mCtx.font = 'bold 9px sans-serif';
+        mCtx.fillText('โรงภาพยนตร์หอประชุมการเวก · LED 4K', w - 12, h - 10);
+
+        // Subtle crossfade at scene boundaries
+        const edge = Math.min(localT, 1 - localT);
+        if (edge < 0.06) {
+          mCtx.fillStyle = `rgba(2, 6, 23, ${((0.06 - edge) / 0.06) * 0.72})`;
+          mCtx.fillRect(0, 0, w, h);
+        }
+
+        movieTex.needsUpdate = true;
+      };
+
+      drawMovieFrame(0);
+
+      const movieScreenMat = regMat(
+        new THREE.MeshStandardMaterial({
+          map: movieTex,
+          emissive: 0xffffff,
+          emissiveMap: movieTex,
+          emissiveIntensity: 1.75,
+          roughness: 0.22,
+          metalness: 0.08,
+        })
+      );
+
+      return {
+        movieScreenMat,
+        updateMovieScreen: drawMovieFrame,
+      };
+    })(),
 
     getColorMat,
     disposeAll: () => {

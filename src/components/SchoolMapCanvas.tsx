@@ -118,6 +118,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       mats.haloWarmMat.opacity = 0.16;
       mats.haloCoolMat.opacity = 0.15;
       mats.tvScreenMat.emissiveIntensity = 0.55;
+      mats.movieScreenMat.emissiveIntensity = 1.8;
       mats.waterfallStream.emissiveIntensity = 0.25;
       mats.waterfallFoam.emissiveIntensity = 0.3;
       for (let i = 0; i < animHandles.nightLights.length; i++) {
@@ -156,6 +157,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       mats.haloWarmMat.opacity = 0.36;
       mats.haloCoolMat.opacity = 0.34;
       mats.tvScreenMat.emissiveIntensity = 1.35;
+      mats.movieScreenMat.emissiveIntensity = 2.15;
       mats.waterfallStream.emissiveIntensity = 0.72;
       mats.waterfallFoam.emissiveIntensity = 0.85;
       for (let i = 0; i < animHandles.nightLights.length; i++) {
@@ -192,6 +194,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       mats.cafeGlowMat.emissiveIntensity = 0.1;
       mats.parkLampMat.emissiveIntensity = 0.12;
       mats.tvScreenMat.emissiveIntensity = 0.35;
+      mats.movieScreenMat.emissiveIntensity = 1.5;
       mats.waterfallStream.emissiveIntensity = 0.22;
       mats.waterfallFoam.emissiveIntensity = 0.28;
       for (let i = 0; i < animHandles.nightLights.length; i++) {
@@ -549,10 +552,17 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       frameId = window.setTimeout(poll, 5);
     }
 
+    let lastMovieFrameAt = -1;
+
     function tick() {
       if (disposed) return;
       const dt = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.elapsedTime;
+
+      if (elapsed - lastMovieFrameAt >= 0.05) {
+        lastMovieFrameAt = elapsed;
+        mats.updateMovieScreen(elapsed);
+      }
 
       // Smooth damped camera flight
       if (cameraFlightRef.current.active) {
