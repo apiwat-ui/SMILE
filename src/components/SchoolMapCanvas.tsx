@@ -790,6 +790,34 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         }
       }
 
+      // Floor 2 Industrial Building Thai Classical Music Ensemble (Ranad, Khong Wong, Drum, Flute)
+      for (let i = 0; i < animHandles.thaiMusicians.length; i++) {
+        const tm = animHandles.thaiMusicians[i];
+        const beat = elapsed * 6.8 + tm.phase;
+        if (tm.instrument === 'ranad') {
+          const strike = Math.sin(beat * 1.35);
+          tm.armL.rotation.set(-0.85 + strike * 0.42, 0, 0.12);
+          tm.armR.rotation.set(-0.85 - strike * 0.42, 0, -0.12);
+          tm.torso.rotation.z = Math.sin(beat * 0.35) * 0.08;
+        } else if (tm.instrument === 'khong') {
+          const sweep = Math.sin(beat * 0.9);
+          tm.armL.rotation.set(-0.78 + Math.cos(beat) * 0.32, 0, 0.25 + sweep * 0.18);
+          tm.armR.rotation.set(-0.78 - Math.cos(beat) * 0.32, 0, -0.25 + sweep * 0.18);
+          tm.torso.rotation.y = sweep * 0.24;
+        } else if (tm.instrument === 'drum') {
+          const hit = Math.sin(beat * 1.1);
+          tm.armL.rotation.set(-0.92 + hit * 0.48, 0, 0.18);
+          tm.armR.rotation.set(-0.92 - hit * 0.48, 0, -0.18);
+          tm.torso.rotation.x = 0.08 + Math.abs(hit) * 0.08;
+        } else {
+          const sway = Math.sin(beat * 0.42);
+          tm.armL.rotation.set(-1.18, 0, 0.28 + sway * 0.06);
+          tm.armR.rotation.set(-1.25, 0, -0.24 + sway * 0.06);
+          tm.torso.rotation.z = sway * 0.1;
+          tm.torso.rotation.x = Math.sin(beat * 0.8) * 0.05;
+        }
+      }
+
       controls.update();
       updateLabels();
       renderer.render(scene, camera);

@@ -77,6 +77,11 @@ export interface CampusMaterials {
   sundewCafeSignMat: THREE.MeshStandardMaterial;
   sportsDayBannerMat: THREE.MeshStandardMaterial;
   bldg6ParkingSignMat: THREE.MeshStandardMaterial;
+  ganaengRoundSignMat: THREE.MeshStandardMaterial;
+  parentAssocSignMat: THREE.MeshStandardMaterial;
+  tableTennisSignMat: THREE.MeshStandardMaterial;
+  thaiMusicSignMat: THREE.MeshStandardMaterial;
+  clearGalleryGlass: THREE.MeshStandardMaterial;
   lampGlowMat: THREE.MeshStandardMaterial;
   buildingLightMat: THREE.MeshStandardMaterial;
   domeLightMat: THREE.MeshStandardMaterial;
@@ -304,6 +309,232 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
         ctx.textAlign = 'center';
         ctx.font = 'bold 52px "Noto Sans Thai", sans-serif';
         ctx.fillText('โรงเรียนนางรอง', w / 2, 82);
+      },
+      maxAniso
+    )
+  );
+
+  // Circular GANAENG Café sign texture (matching uploaded photos: cream disc, dark ring, dome cup, house & flowers)
+  const ganaengRoundSignTex = regTex(
+    makeCanvasTexture(
+      512,
+      512,
+      (ctx, w, h) => {
+        const cx = w / 2;
+        const cy = h / 2;
+        ctx.clearRect(0, 0, w, h);
+
+        // Cream/warm-yellow circular plate
+        ctx.beginPath();
+        ctx.arc(cx, cy, 246, 0, Math.PI * 2);
+        ctx.fillStyle = '#fde69a';
+        ctx.fill();
+        ctx.lineWidth = 10;
+        ctx.strokeStyle = '#1e2026';
+        ctx.stroke();
+
+        // Inner crisp dark ring
+        ctx.beginPath();
+        ctx.arc(cx, cy, 224, 0, Math.PI * 2);
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = '#1e2026';
+        ctx.stroke();
+
+        // Left yellow flowers & green leaves
+        const drawLeaf = (lx: number, ly: number, ang: number, rx: number, ry: number) => {
+          ctx.save();
+          ctx.translate(lx, ly);
+          ctx.rotate(ang);
+          ctx.fillStyle = '#2f5d34';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        };
+        drawLeaf(98, 178, -0.5, 16, 8);
+        drawLeaf(132, 162, 0.3, 16, 8);
+        drawLeaf(100, 260, -0.4, 15, 7);
+        for (const [fx, fy, fr] of [[116, 200, 22], [102, 232, 18]] as [number, number, number][]) {
+          ctx.fillStyle = '#eab308';
+          for (let p = 0; p < 5; p++) {
+            const a = (p / 5) * Math.PI * 2;
+            ctx.beginPath();
+            ctx.ellipse(fx + Math.cos(a) * fr * 0.62, fy + Math.sin(a) * fr * 0.62, fr * 0.45, fr * 0.25, a, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = '#92400e';
+          ctx.beginPath();
+          ctx.arc(fx, fy, 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Right cozy house roof & green leaves
+        ctx.fillStyle = '#1e2026';
+        ctx.beginPath();
+        ctx.moveTo(308, 232);
+        ctx.lineTo(344, 198);
+        ctx.lineTo(380, 232);
+        ctx.lineTo(372, 232);
+        ctx.lineTo(372, 262);
+        ctx.lineTo(316, 262);
+        ctx.lineTo(316, 232);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#fde69a';
+        ctx.fillRect(336, 235, 16, 16);
+        drawLeaf(392, 212, -0.6, 18, 8);
+        drawLeaf(408, 234, 0.2, 15, 7);
+
+        // Steam curls above house
+        ctx.strokeStyle = '#1e2026';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(352, 188);
+        ctx.quadraticCurveTo(340, 168, 355, 152);
+        ctx.quadraticCurveTo(366, 140, 352, 124);
+        ctx.stroke();
+
+        // Center domed frappe cup with straw & arched window
+        ctx.fillStyle = '#1e2026';
+        // Cup body
+        ctx.beginPath();
+        ctx.moveTo(208, 182);
+        ctx.lineTo(304, 182);
+        ctx.lineTo(292, 268);
+        ctx.lineTo(220, 268);
+        ctx.closePath();
+        ctx.fill();
+        // Cream stripe inside cup
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(216, 196, 80, 12);
+        // Arched window inside cup
+        ctx.fillStyle = '#fde69a';
+        ctx.beginPath();
+        ctx.arc(248, 240, 14, Math.PI, 0);
+        ctx.lineTo(262, 256);
+        ctx.lineTo(234, 256);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#1e2026';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(248, 226);
+        ctx.lineTo(248, 256);
+        ctx.moveTo(234, 242);
+        ctx.lineTo(262, 242);
+        ctx.stroke();
+
+        // Dome lid & straw
+        ctx.strokeStyle = '#1e2026';
+        ctx.lineWidth = 7;
+        ctx.fillStyle = '#fde69a';
+        ctx.beginPath();
+        ctx.arc(256, 180, 46, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Straw
+        ctx.beginPath();
+        ctx.moveTo(256, 134);
+        ctx.lineTo(256, 102);
+        ctx.lineTo(286, 94);
+        ctx.stroke();
+
+        // Bold "GANAENG" title + "Café" subtitle
+        ctx.textAlign = 'center';
+        ctx.lineJoin = 'round';
+        ctx.font = '900 66px "Plus Jakarta Sans", sans-serif';
+        ctx.lineWidth = 10;
+        ctx.strokeStyle = '#1e2026';
+        ctx.strokeText('GANAENG', cx, 326);
+        ctx.fillStyle = '#fefce8';
+        ctx.fillText('GANAENG', cx, 326);
+
+        ctx.font = 'italic bold 44px "Plus Jakarta Sans", serif';
+        ctx.fillStyle = '#1e2026';
+        ctx.fillText('Café', cx + 38, 372);
+
+        // 3 Coffee beans below
+        for (const [bx, by, rot] of [[218, 404, 0.3], [254, 414, -0.2], [290, 402, 0.4]] as [number, number, number][]) {
+          ctx.save();
+          ctx.translate(bx, by);
+          ctx.rotate(rot);
+          ctx.fillStyle = '#3f2a1d';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 12, 8, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      },
+      maxAniso
+    )
+  );
+
+  // Parent Association Conference Hall sign ("ห้องประชุมสมาคมผู้ปกครองนักเรียน")
+  const parentAssocSignTex = regTex(
+    makeCanvasTexture(
+      640,
+      144,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(6, 6, w - 12, h - 12);
+        ctx.fillStyle = '#fef3c7';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 34px "Noto Sans Thai", sans-serif';
+        ctx.fillText('ห้องประชุมสมาคมผู้ปกครองนักเรียน', w / 2, 74);
+        ctx.fillStyle = '#93c5fd';
+        ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText('PARENT ASSOCIATION CONFERENCE HALL', w / 2, 114);
+      },
+      maxAniso
+    )
+  );
+
+  // Table Tennis Hall sign ("ศูนย์เทเบิลเทนนิส 5 สนาม")
+  const tableTennisSignTex = regTex(
+    makeCanvasTexture(
+      512,
+      128,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(6, 6, w - 12, h - 12);
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 40px "Noto Sans Thai", sans-serif';
+        ctx.fillText('ศูนย์กีฬาเทเบิลเทนนิส (5 สนาม)', w / 2, 72);
+        ctx.fillStyle = '#fde047';
+        ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText('TABLE TENNIS ARENA · 5 COURTS', w / 2, 106);
+      },
+      maxAniso
+    )
+  );
+
+  // Thai Music Room sign ("ห้องดนตรีไทย (ชั้น 2)")
+  const thaiMusicSignTex = regTex(
+    makeCanvasTexture(
+      512,
+      128,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#7c2d12';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(6, 6, w - 12, h - 12);
+        ctx.fillStyle = '#fef3c7';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 42px "Noto Sans Thai", sans-serif';
+        ctx.fillText('ห้องดนตรีไทย (ชั้น 2)', w / 2, 74);
+        ctx.fillStyle = '#fde68a';
+        ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText('THAI CLASSICAL MUSIC ROOM', w / 2, 108);
       },
       maxAniso
     )
@@ -972,6 +1203,20 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
     sundewCafeSignMat: std({ map: sundewCafeSignTex, roughness: 0.45, metalness: 0.1 }),
     sportsDayBannerMat: std({ map: sportsDayBannerTex, roughness: 0.45, metalness: 0.12 }),
     bldg6ParkingSignMat: std({ map: bldg6ParkingSignTex, roughness: 0.4, metalness: 0.15 }),
+    ganaengRoundSignMat: std({ map: ganaengRoundSignTex, roughness: 0.4, metalness: 0.1 }),
+    parentAssocSignMat: std({ map: parentAssocSignTex, roughness: 0.42, metalness: 0.12 }),
+    tableTennisSignMat: std({ map: tableTennisSignTex, roughness: 0.4, metalness: 0.12 }),
+    thaiMusicSignMat: std({ map: thaiMusicSignTex, roughness: 0.45, metalness: 0.15 }),
+    clearGalleryGlass: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xbae6fd,
+        transparent: true,
+        opacity: 0.24,
+        roughness: 0.12,
+        metalness: 0.25,
+        depthWrite: false,
+      })
+    ),
     lampGlowMat: regMat(
       new THREE.MeshStandardMaterial({
         color: 0xfef3c7,

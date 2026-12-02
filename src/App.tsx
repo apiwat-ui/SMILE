@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CampusMusicPlayer } from './audio/campusMusic';
 import { HudOverlay } from './components/HudOverlay';
 import {
   AutoPreviewMode,
@@ -20,8 +21,11 @@ export default function App() {
   const [lightingMode, setLightingMode] = useState<LightingMode>('evening');
   const [autoPreviewMode, setAutoPreviewMode] = useState<AutoPreviewMode>('orbit360');
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(true);
+  const [musicEnabled, setMusicEnabled] = useState<boolean>(true);
   const [resetToken, setResetToken] = useState<number>(0);
   const [webglError, setWebglError] = useState<string | null>(null);
+
+  const musicPlayerRef = useRef<CampusMusicPlayer | null>(null);
 
   const selectedLocation = useMemo(
     () => CAMPUS_LOCATIONS.find((l) => l.id === selectedId) ?? null,
@@ -32,6 +36,32 @@ export default function App() {
     if (activeZone === 'all') return CAMPUS_LOCATIONS;
     return CAMPUS_LOCATIONS.filter((l) => l.zone === activeZone);
   }, [activeZone]);
+
+  // Initialize default-on ambient music player + unlock safely on first browser gesture
+  useEffect(() => {
+    const player = new CampusMusicPlayer();
+    musicPlayerRef.current = player;
+    player.start(true);
+
+    const handleGesture = () => {
+      player.unlockFromGesture();
+    };
+    window.addEventListener('pointerdown', handleGesture, { passive: true });
+    window.addEventListener('keydown', handleGesture, { passive: true });
+    window.addEventListener('touchstart', handleGesture, { passive: true });
+
+    return () => {
+      window.removeEventListener('pointerdown', handleGesture);
+      window.removeEventListener('keydown', handleGesture);
+      window.removeEventListener('touchstart', handleGesture);
+      player.dispose();
+      musicPlayerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    musicPlayerRef.current?.setEnabled(musicEnabled);
+  }, [musicEnabled]);
 
   const handleResetOverview = useCallback(() => {
     setAutoPreviewMode('off');
@@ -101,6 +131,10 @@ export default function App() {
     setDockCollapsed((prev) => !prev);
   }, []);
 
+  const handleToggleMusic = useCallback(() => {
+    setMusicEnabled((prev) => !prev);
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
@@ -108,6 +142,8 @@ export default function App() {
       }
       if (e.key === 'h' || e.key === 'H' || e.key === 'ห') {
         setDockCollapsed((prev) => !prev);
+      } else if (e.key === 'm' || e.key === 'M' || e.key === 'ม') {
+        setMusicEnabled((prev) => !prev);
       } else if (e.key === 'Escape') {
         setAutoPreviewMode('off');
         setSelectedId(null);
@@ -154,6 +190,7 @@ export default function App() {
             lightingMode={lightingMode}
             autoPreviewMode={autoPreviewMode}
             dockCollapsed={dockCollapsed}
+            musicEnabled={musicEnabled}
             onSelectLocation={handleManualSelect}
             onChangeZone={handleChangeZone}
             onChangeLabelMode={handleChangeLabelMode}
@@ -161,6 +198,7 @@ export default function App() {
             onToggleAutoTour={handleToggleAutoTour}
             onToggleOrbit360={handleToggleOrbit360}
             onToggleDock={handleToggleDock}
+            onToggleMusic={handleToggleMusic}
             onResetOverview={handleResetOverview}
           />
         </>
