@@ -5762,14 +5762,14 @@ export function buildNangrongCampus(
   addCampusPointLight(-20, 13.5, 48, 0xf0f9ff, 95, 50, 1.15, 20); // Football Pitch West Half
   addCampusPointLight(8, 13.5, 48, 0xf0f9ff, 95, 50, 1.15, 20); // Football Pitch East Half
 
-  // 4) Buildings (Buildings 1-6 stay unlit in Evening mode, illuminated at Night)
-  addCampusPointLight(-6, 5.8, 6.0, 0xffe4a0, 38, 32, 1.25, 0); // Building 1 (3 floors)
-  addCampusPointLight(-6, 4.6, -9.0, 0xffe4a0, 36, 28, 1.25, 0); // Building 2 (2 floors)
-  addCampusPointLight(-4, 5.8, -49.0, 0xffe4a0, 38, 28, 1.25, 0); // Building 3 (3 floors)
-  addCampusPointLight(-4, 5.8, -78.5, 0xffe4a0, 38, 28, 1.25, 0); // Building 4 (3 floors)
-  addCampusPointLight(-40, 5.5, -13.0, 0xffe4a0, 42, 32, 1.25, 0); // Building 5 Lower Floors
-  addCampusPointLight(-40, 17.5, -13.0, 0xffe4a0, 44, 30, 1.25, 0); // Building 5 Upper Floors (4-7F)
-  addCampusPointLight(36, 6.5, -38.0, 0xffe4a0, 38, 32, 1.25, 0); // Building 6 (4 floors)
+  // 4) Buildings (Buildings 1-6 at 30% intensity in Evening mode, 100% at Night)
+  addCampusPointLight(-6, 5.8, 6.0, 0xffe4a0, 38, 32, 1.25, 11.4); // Building 1 (3 floors)
+  addCampusPointLight(-6, 4.6, -9.0, 0xffe4a0, 36, 28, 1.25, 10.8); // Building 2 (2 floors)
+  addCampusPointLight(-4, 5.8, -49.0, 0xffe4a0, 38, 28, 1.25, 11.4); // Building 3 (3 floors)
+  addCampusPointLight(-4, 5.8, -78.5, 0xffe4a0, 38, 28, 1.25, 11.4); // Building 4 (3 floors)
+  addCampusPointLight(-40, 5.5, -13.0, 0xffe4a0, 42, 32, 1.25, 12.6); // Building 5 Lower Floors
+  addCampusPointLight(-40, 17.5, -13.0, 0xffe4a0, 44, 30, 1.25, 13.2); // Building 5 Upper Floors (4-7F)
+  addCampusPointLight(36, 6.5, -38.0, 0xffe4a0, 38, 32, 1.25, 11.4); // Building 6 (4 floors)
   addCampusPointLight(24, 5.5, 7.5, 0xffe4a0, 38, 30, 1.25, 10); // Auditorium Portico & Promenade
   addCampusPointLight(44.3, 5.5, 7.8, 0xe0f2fe, 40, 28, 1.25, 11); // Table Tennis Arena (5 Courts)
   addCampusPointLight(34, 6.5, -19.0, 0xffe4a0, 44, 34, 1.25, 11); // Library, Canteen & Industrial Building 2F Thai Music Room

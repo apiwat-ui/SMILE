@@ -1647,25 +1647,25 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
         wMat.emissive.setHex(0x1e3a8a);
         wMat.emissiveIntensity = 0.15;
       } else if (mode === 'evening') {
-        // Evening: Buildings 1-6 close windows AND turn OFF interior/building lights
-        m.map = unlitBlindTex;
-        m.emissiveMap = null;
-        m.color.setHex(0x94a3b8);
-        m.emissive.setHex(0x000000);
-        m.emissiveIntensity = 0;
+        // Evening: Buildings 1-6 close windows with soft 30% warm interior/building lights
+        m.map = blindTex;
+        m.emissiveMap = blindTex;
+        m.color.setHex(0xfde68a);
+        m.emissive.setHex(0xfde047);
+        m.emissiveIntensity = 0.44;
         m.transparent = false;
         m.opacity = 1.0;
-        m.roughness = 0.72;
-        m.metalness = 0.08;
+        m.roughness = 0.6;
+        m.metalness = 0.05;
         m.depthWrite = true;
 
-        lMat.color.setHex(0xcbd5e1);
-        lMat.emissive.setHex(0x000000);
-        lMat.emissiveIntensity = 0;
+        lMat.color.setHex(0xfffbeb);
+        lMat.emissive.setHex(0xfef08a);
+        lMat.emissiveIntensity = 0.84;
 
-        wMat.color.setHex(0x334155);
-        wMat.emissive.setHex(0x000000);
-        wMat.emissiveIntensity = 0;
+        wMat.color.setHex(0xfef08a);
+        wMat.emissive.setHex(0xf59e0b);
+        wMat.emissiveIntensity = 0.45;
       } else {
         // Night: Buildings 1-6 close windows AND turn ON warm room lights inside
         m.map = blindTex;
