@@ -90,7 +90,12 @@ export interface CampusMaterials {
   chalkboardMat: THREE.MeshStandardMaterial;
   mirrorGlassMat: THREE.MeshStandardMaterial;
   pinkBankMat: THREE.MeshStandardMaterial;
+  thaiPatternMat: THREE.MeshStandardMaterial;
   clearGalleryGlass: THREE.MeshStandardMaterial;
+  buildingShowcaseGlass: THREE.MeshStandardMaterial;
+  schoolBuildingLightMat: THREE.MeshStandardMaterial;
+  schoolBuildingWindowMat: THREE.MeshStandardMaterial;
+  setShowcaseWindowsMode: (mode: 'day' | 'evening' | 'night') => void;
   lampGlowMat: THREE.MeshStandardMaterial;
   buildingLightMat: THREE.MeshStandardMaterial;
   domeLightMat: THREE.MeshStandardMaterial;
@@ -757,6 +762,68 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
         ctx.fillRect(26, 28, 92, 6);
         ctx.fillRect(26, 48, 148, 5);
         ctx.fillRect(26, 68, 112, 5);
+      },
+      maxAniso
+    )
+  );
+
+  // Cream & Gold Thai Lai Kanok / Prajamyam pattern texture for curved pavilions
+  const thaiPatternTex = regTex(
+    makeCanvasTexture(
+      512,
+      192,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#fdf3e3';
+        ctx.fillRect(0, 0, w, h);
+        // Gold top & bottom borders
+        ctx.strokeStyle = '#d97706';
+        ctx.lineWidth = 8;
+        ctx.strokeRect(6, 6, w - 12, h - 12);
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(18, 18, w - 36, h - 36);
+
+        // Repeating Thai Prajamyam / Kanok diamond-lotus motifs
+        const cols = 6;
+        const step = (w - 48) / cols;
+        const cy = h / 2;
+        for (let i = 0; i < cols; i++) {
+          const cx = 24 + step * (i + 0.5);
+          // Outer diamond
+          ctx.fillStyle = '#f59e0b';
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - 42);
+          ctx.lineTo(cx + 30, cy);
+          ctx.lineTo(cx, cy + 42);
+          ctx.lineTo(cx - 30, cy);
+          ctx.closePath();
+          ctx.fill();
+
+          // Cream inner petal cutout
+          ctx.fillStyle = '#fdf3e3';
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - 26);
+          ctx.lineTo(cx + 18, cy);
+          ctx.lineTo(cx, cy + 26);
+          ctx.lineTo(cx - 18, cy);
+          ctx.closePath();
+          ctx.fill();
+
+          // Gold center lotus jewel + swirling Kanok curls
+          ctx.fillStyle = '#b45309';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = '#d97706';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(cx - 26, cy - 32, 10, 0, Math.PI);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(cx + 26, cy + 32, 10, Math.PI, Math.PI * 2);
+          ctx.stroke();
+        }
       },
       maxAniso
     )
@@ -1445,6 +1512,7 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
       })
     ),
     pinkBankMat: std({ color: 0xec4899, roughness: 0.45, metalness: 0.05 }),
+    thaiPatternMat: std({ map: thaiPatternTex, roughness: 0.48, metalness: 0.25 }),
     clearGalleryGlass: regMat(
       new THREE.MeshStandardMaterial({
         color: 0xbae6fd,
@@ -1455,6 +1523,174 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
         depthWrite: false,
       })
     ),
+    buildingShowcaseGlass: (() => {
+      const closedBlindTex = regTex(
+        makeCanvasTexture(
+          256,
+          256,
+          (ctx, w, h) => {
+            // Warm interior-lit closed blinds / frosted curtains gradient (Night)
+            const grad = ctx.createLinearGradient(0, 0, 0, h);
+            grad.addColorStop(0, '#fffbeb');
+            grad.addColorStop(0.32, '#fef08a');
+            grad.addColorStop(0.78, '#fcd34d');
+            grad.addColorStop(1, '#f59e0b');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, w, h);
+
+            ctx.fillStyle = 'rgba(146, 64, 14, 0.16)';
+            for (let y = 8; y < h; y += 14) {
+              ctx.fillRect(0, y, w, 3);
+            }
+
+            for (const lx of [w * 0.25, w * 0.75]) {
+              const glow = ctx.createRadialGradient(lx, h * 0.22, 6, lx, h * 0.28, w * 0.34);
+              glow.addColorStop(0, 'rgba(255, 255, 255, 0.75)');
+              glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+              ctx.fillStyle = glow;
+              ctx.fillRect(0, 0, w, h);
+            }
+
+            ctx.fillStyle = 'rgba(120, 53, 15, 0.2)';
+            ctx.fillRect(w * 0.5 - 2, 0, 4, h);
+          },
+          maxAniso
+        )
+      );
+      closedBlindTex.wrapS = THREE.RepeatWrapping;
+      closedBlindTex.repeat.set(4, 1);
+
+      const closedUnlitBlindTex = regTex(
+        makeCanvasTexture(
+          256,
+          256,
+          (ctx, w, h) => {
+            // Closed dusk/unlit window blinds (Evening: lights OFF inside Buildings 1-6)
+            const grad = ctx.createLinearGradient(0, 0, 0, h);
+            grad.addColorStop(0, '#64748b');
+            grad.addColorStop(0.5, '#475569');
+            grad.addColorStop(1, '#334155');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, w, h);
+
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+            for (let y = 8; y < h; y += 14) {
+              ctx.fillRect(0, y, w, 3);
+            }
+
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+            ctx.fillRect(w * 0.5 - 2, 0, 4, h);
+          },
+          maxAniso
+        )
+      );
+      closedUnlitBlindTex.wrapS = THREE.RepeatWrapping;
+      closedUnlitBlindTex.repeat.set(4, 1);
+
+      const mat = regMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xbae6fd,
+          transparent: true,
+          opacity: 0.24,
+          roughness: 0.14,
+          metalness: 0.22,
+          depthWrite: false,
+        })
+      );
+      mat.userData.closedBlindTex = closedBlindTex;
+      mat.userData.closedUnlitBlindTex = closedUnlitBlindTex;
+      return mat;
+    })(),
+    schoolBuildingLightMat: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        emissive: 0xfef08a,
+        emissiveIntensity: 0.08,
+        roughness: 0.25,
+        flatShading: true,
+      })
+    ),
+    schoolBuildingWindowMat: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x264b70,
+        emissive: 0x1e3a8a,
+        emissiveIntensity: 0.15,
+        roughness: 0.28,
+        metalness: 0.35,
+        flatShading: true,
+      })
+    ),
+    setShowcaseWindowsMode: function (mode: 'day' | 'evening' | 'night') {
+      const m = this.buildingShowcaseGlass;
+      const blindTex = m.userData.closedBlindTex as THREE.CanvasTexture;
+      const unlitBlindTex = m.userData.closedUnlitBlindTex as THREE.CanvasTexture;
+      const lMat = this.schoolBuildingLightMat;
+      const wMat = this.schoolBuildingWindowMat;
+
+      if (mode === 'day') {
+        m.map = null;
+        m.emissiveMap = null;
+        m.color.setHex(0xbae6fd);
+        m.emissive.setHex(0x000000);
+        m.emissiveIntensity = 0;
+        m.transparent = true;
+        m.opacity = 0.24;
+        m.roughness = 0.12;
+        m.metalness = 0.25;
+        m.depthWrite = false;
+
+        lMat.color.setHex(0xe2e8f0);
+        lMat.emissive.setHex(0xfef08a);
+        lMat.emissiveIntensity = 0.08;
+
+        wMat.color.setHex(0x264b70);
+        wMat.emissive.setHex(0x1e3a8a);
+        wMat.emissiveIntensity = 0.15;
+      } else if (mode === 'evening') {
+        // Evening: Buildings 1-6 close windows AND turn OFF interior/building lights
+        m.map = unlitBlindTex;
+        m.emissiveMap = null;
+        m.color.setHex(0x94a3b8);
+        m.emissive.setHex(0x000000);
+        m.emissiveIntensity = 0;
+        m.transparent = false;
+        m.opacity = 1.0;
+        m.roughness = 0.72;
+        m.metalness = 0.08;
+        m.depthWrite = true;
+
+        lMat.color.setHex(0xcbd5e1);
+        lMat.emissive.setHex(0x000000);
+        lMat.emissiveIntensity = 0;
+
+        wMat.color.setHex(0x334155);
+        wMat.emissive.setHex(0x000000);
+        wMat.emissiveIntensity = 0;
+      } else {
+        // Night: Buildings 1-6 close windows AND turn ON warm room lights inside
+        m.map = blindTex;
+        m.emissiveMap = blindTex;
+        m.color.setHex(0xfef9c3);
+        m.emissive.setHex(0xfde047);
+        m.emissiveIntensity = 1.48;
+        m.transparent = false;
+        m.opacity = 1.0;
+        m.roughness = 0.55;
+        m.metalness = 0.04;
+        m.depthWrite = true;
+
+        lMat.color.setHex(0xfffbeb);
+        lMat.emissive.setHex(0xfef08a);
+        lMat.emissiveIntensity = 2.8;
+
+        wMat.color.setHex(0xfef08a);
+        wMat.emissive.setHex(0xfde047);
+        wMat.emissiveIntensity = 1.5;
+      }
+      m.needsUpdate = true;
+      lMat.needsUpdate = true;
+      wMat.needsUpdate = true;
+    },
     lampGlowMat: regMat(
       new THREE.MeshStandardMaterial({
         color: 0xfef3c7,

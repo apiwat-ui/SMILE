@@ -290,15 +290,33 @@ function createSchoolBuilding(opts: {
   g.add(plinth);
 
   if (opts.showcase) {
-    // Hollow clear-glass architectural shell so every interior room is clearly visible
-    for (const sideX of [-width / 2 + 0.12, width / 2 - 0.12]) {
-      const endWall = new THREE.Mesh(new THREE.BoxGeometry(0.24, totalH, depth), wallMat);
-      endWall.position.set(sideX, 0.5 + totalH / 2, 0);
-      g.add(endWall);
-    }
+    // Hollow clear-glass architectural shell with crisp school window frames, mullions, sills & side windows
+    const frameDummy = new THREE.Object3D();
+    const frameMatrices: THREE.Matrix4[] = [];
+    const sashMatrices: THREE.Matrix4[] = [];
+    const pushBox = (
+      list: THREE.Matrix4[],
+      x: number,
+      y: number,
+      z: number,
+      sx: number,
+      sy: number,
+      sz: number
+    ) => {
+      frameDummy.position.set(x, y, z);
+      frameDummy.rotation.set(0, 0, 0);
+      frameDummy.scale.set(sx, sy, sz);
+      frameDummy.updateMatrix();
+      list.push(frameDummy.matrix.clone());
+    };
 
     for (let f = 0; f < floors; f++) {
       const fy = 0.5 + f * floorHeight;
+      const dadoH = 0.66;
+      const lintelH = 0.38;
+      const winH = Math.max(1.2, floorHeight - dadoH - lintelH);
+      const winCenterY = fy + dadoH + winH / 2;
+      const transomY = fy + dadoH + winH * 0.72;
 
       // Floor slab (for Building 2 rightEndSplit, shorten main slabs so right 7.6m Art/Dance/Music stack sits cleanly)
       const slabW = opts.rightEndSplit ? width - 7.8 : width - 0.2;
@@ -307,41 +325,76 @@ function createSchoolBuilding(opts: {
       floorSlab.position.set(slabX, fy + 0.12, 0);
       g.add(floorSlab);
 
-      // Floor ceiling LED light strip illuminating interiors
-      const intLamp = new THREE.Mesh(new THREE.BoxGeometry(width * 0.72, 0.08, 0.22), mats.buildingLightMat);
+      // Floor ceiling LED light strip illuminating interiors (turns OFF in evening mode)
+      const intLamp = new THREE.Mesh(new THREE.BoxGeometry(width * 0.72, 0.08, 0.22), mats.schoolBuildingLightMat);
       intLamp.position.set(0, fy + floorHeight - 0.28, 0);
       intLamp.userData.noShadow = true;
       g.add(intLamp);
 
-      // Front low dado + clear showcase glass
-      const frontDado = new THREE.Mesh(new THREE.BoxGeometry(width - 0.2, 0.52, 0.16), wallMat);
-      frontDado.position.set(0, fy + 0.3, depth / 2 - 0.06);
-      g.add(frontDado);
+      // Front & Rear dado + lintel + framed school windows (close cleanly in evening/night with warm interior glow)
+      for (const faceZ of [depth / 2 - 0.06, -depth / 2 + 0.06]) {
+        const dado = new THREE.Mesh(new THREE.BoxGeometry(width - 0.2, dadoH, 0.18), wallMat);
+        dado.position.set(0, fy + dadoH / 2, faceZ);
+        const lintel = new THREE.Mesh(new THREE.BoxGeometry(width - 0.2, lintelH, 0.18), wallMat);
+        lintel.position.set(0, fy + floorHeight - lintelH / 2, faceZ);
+        g.add(dado, lintel);
 
-      const frontGlassH = floorHeight - 0.84;
-      const frontGlass = new THREE.Mesh(
-        new THREE.BoxGeometry(width - 0.24, frontGlassH, 0.08),
-        mats.clearGalleryGlass
-      );
-      frontGlass.position.set(0, fy + 0.56 + frontGlassH / 2, depth / 2 - 0.06);
-      frontGlass.renderOrder = 2;
-      frontGlass.userData.noShadow = true;
-      g.add(frontGlass);
+        const glass = new THREE.Mesh(
+          new THREE.BoxGeometry(width - 0.24, winH, 0.08),
+          mats.buildingShowcaseGlass
+        );
+        glass.position.set(0, winCenterY, faceZ);
+        glass.renderOrder = 2;
+        glass.userData.noShadow = true;
+        g.add(glass);
 
-      // Rear dado + clear glass
-      const rearDado = new THREE.Mesh(new THREE.BoxGeometry(width - 0.2, floorHeight * 0.38, 0.16), wallMat);
-      rearDado.position.set(0, fy + floorHeight * 0.2, -depth / 2 + 0.06);
-      g.add(rearDado);
+        // Window sill, head frame & horizontal sliding-transom bar
+        pushBox(frameMatrices, 0, fy + dadoH + 0.04, faceZ, width - 0.2, 0.09, 0.22);
+        pushBox(frameMatrices, 0, fy + dadoH + winH - 0.04, faceZ, width - 0.2, 0.09, 0.22);
+        pushBox(frameMatrices, 0, transomY, faceZ, width - 0.24, 0.06, 0.14);
 
-      const rearGlassH = floorHeight * 0.52;
-      const rearGlass = new THREE.Mesh(
-        new THREE.BoxGeometry(width - 0.24, rearGlassH, 0.08),
-        mats.clearGalleryGlass
-      );
-      rearGlass.position.set(0, fy + floorHeight * 0.66, -depth / 2 + 0.06);
-      rearGlass.renderOrder = 2;
-      rearGlass.userData.noShadow = true;
-      g.add(rearGlass);
+        // Vertical window bay piers & aluminum mullions along entire facade
+        const numPanes = Math.max(8, Math.round(width / 1.7));
+        for (let p = 0; p <= numPanes; p++) {
+          const px = -(width - 0.4) / 2 + ((width - 0.4) / numPanes) * p;
+          if (p % 3 === 0) {
+            // Structural bay pier between window groups
+            pushBox(frameMatrices, px, winCenterY, faceZ, 0.26, winH, 0.2);
+          } else {
+            // Slim window pane mullion
+            pushBox(sashMatrices, px, winCenterY, faceZ, 0.08, winH, 0.14);
+          }
+        }
+      }
+    }
+
+    // Solid full-height left & right brick side walls (no side windows on Buildings 1-6)
+    for (const sideX of [-width / 2 + 0.12, width / 2 - 0.12]) {
+      const solidEndWall = new THREE.Mesh(new THREE.BoxGeometry(0.24, totalH, depth), wallMat);
+      solidEndWall.position.set(sideX, 0.5 + totalH / 2, 0);
+      g.add(solidEndWall);
+    }
+
+    const unitBox = new THREE.BoxGeometry(1, 1, 1);
+    if (frameMatrices.length > 0) {
+      const frameInst = new THREE.InstancedMesh(unitBox, mats.wallWhite, frameMatrices.length);
+      frameMatrices.forEach((m, i) => frameInst.setMatrixAt(i, m));
+      frameInst.instanceMatrix.needsUpdate = true;
+      frameInst.computeBoundingSphere();
+      frameInst.castShadow = false;
+      frameInst.receiveShadow = false;
+      frameInst.userData.noShadow = true;
+      g.add(frameInst);
+    }
+    if (sashMatrices.length > 0) {
+      const sashInst = new THREE.InstancedMesh(unitBox, mats.wallMatteBlack, sashMatrices.length);
+      sashMatrices.forEach((m, i) => sashInst.setMatrixAt(i, m));
+      sashInst.instanceMatrix.needsUpdate = true;
+      sashInst.computeBoundingSphere();
+      sashInst.castShadow = false;
+      sashInst.receiveShadow = false;
+      sashInst.userData.noShadow = true;
+      g.add(sashInst);
     }
   } else {
     // Standard solid body
@@ -382,16 +435,16 @@ function createSchoolBuilding(opts: {
     rail.position.set(0, fy + 0.85, depth / 2 + 0.28);
     g.add(rail);
 
-    // Per-floor corridor ceiling LED tube lights (front & rear) for night illumination
+    // Per-floor corridor ceiling LED tube lights (front & rear) — OFF in evening, ON at night
     const numLamps = Math.max(2, Math.floor(width / 5.5));
     for (let l = 0; l < numLamps; l++) {
       const lx = -width * 0.38 + (numLamps > 1 ? ((width * 0.76) / (numLamps - 1)) * l : 0);
-      const tubeF = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.09, 0.18), mats.buildingLightMat);
+      const tubeF = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.09, 0.18), mats.schoolBuildingLightMat);
       tubeF.position.set(lx, fy + floorHeight - 0.31, depth / 2 + 0.16);
       tubeF.userData.noShadow = true;
       g.add(tubeF);
 
-      const tubeB = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.09, 0.18), mats.buildingLightMat);
+      const tubeB = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.09, 0.18), mats.schoolBuildingLightMat);
       tubeB.position.set(lx, fy + floorHeight - 0.31, -depth / 2 - 0.16);
       tubeB.userData.noShadow = true;
       g.add(tubeB);
@@ -418,9 +471,9 @@ function createSchoolBuilding(opts: {
       tower.position.set(ox, 0.5 + (totalH + 1.0) / 2, depth / 2 + 0.9);
       g.add(tower);
 
-      // Stairwell landing window lights on every floor
+      // Stairwell landing window lights on every floor (OFF in evening, ON at night)
       for (let f = 0; f < floors; f++) {
-        const stairLight = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.65, 0.14), mats.buildingLightMat);
+        const stairLight = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.65, 0.14), mats.schoolBuildingLightMat);
         stairLight.position.set(ox, 0.5 + f * floorHeight + floorHeight * 0.52, depth / 2 + 2.01);
         stairLight.userData.noShadow = true;
         g.add(stairLight);
@@ -1236,8 +1289,20 @@ export function buildNangrongCampus(
   addRoad(54.2, 8.2, 4.4, 28.0);
   // Rear Road behind Auditorium & Table Tennis Arena (connecting Left x=14 road to Right x=54.2 road)
   addRoad(34.1, -3.8, 44.6, 4.0);
-  // Alley between Building 2-4 and Building 5/Guidance/Infirmary
-  addRoad(-22, -37, 5.5, 118);
+  // Alley between Building 2-4 and Building 5/Guidance/Infirmary (starts behind Building 1 at z=-4.0; left of Building 1 becomes a small walkway)
+  addRoad(-22, -50.0, 5.5, 92.0);
+  // Small pedestrian walkway replacing the road along the left side of Building 1 (ทางเดินเล็กฝั่งซ้ายของอาคาร 1)
+  {
+    const walkway = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.09, 22.8), mats.plazaTile);
+    walkway.position.set(-25.1, 0.12, 7.1);
+    walkway.receiveShadow = true;
+    terrainGroup.add(walkway);
+    for (const bx of [-26.22, -23.98]) {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 22.8), mats.wallPeachBrick);
+      curb.position.set(bx, 0.13, 7.1);
+      terrainGroup.add(curb);
+    }
+  }
 
   // Dashed center lane markings on all internal campus roads (ใส่เส้นปะให้กับถนนทุกเส้นในโรงเรียน)
   const addRoadDashes = (
@@ -1258,11 +1323,11 @@ export function buildNangrongCampus(
     }
   };
   addRoadDashes('z', -60, -72.0, 70.0, [[18.0, 26.0]]);
-  addRoadDashes('x', 22, -53.5, 54.5, [[-25.5, -18.5], [10.5, 17.5]]);
+  addRoadDashes('x', 22, -53.5, 54.5, [[10.5, 17.5]]);
   addRoadDashes('z', 14, -93.5, 16.5);
   addRoadDashes('z', 54.2, -1.5, 18.0);
   addRoadDashes('x', -3.8, 17.5, 51.0);
-  addRoadDashes('z', -22, -93.5, 16.5);
+  addRoadDashes('z', -22, -93.5, -6.5);
 
   // Blacktop Asphalt Roads (ถนนดำตามจุดต่างๆ ให้มองเห็นได้ชัดเจน)
   const addBlackCampusRoad = (x: number, z: number, w: number, d: number) => {
@@ -1290,6 +1355,8 @@ export function buildNangrongCampus(
   addBlackCampusRoad(35.5, -35.5, 37.5, 4.8);
   // หน้าอาคาร 7 เป็นถนนดำ
   addBlackCampusRoad(35.5, -67.8, 37.5, 4.6);
+  // หลังอาคาร 1 เป็นถนนดำ (เชื่อมจากซอยฝั่งซ้ายไปฝั่งขวาหลังอาคาร 1)
+  addBlackCampusRoad(-4.0, -6.65, 36.0, 3.6);
   // หลังอาคาร 2 เป็นถนนดำ
   addBlackCampusRoad(-4.0, -20.2, 30.5, 3.4);
   // หน้าอาคาร 3 เป็นถนนดำ (ขยับถอยตามอาคาร 3 แนวเดียวกับห้องแนะแนว)
@@ -1993,6 +2060,95 @@ export function buildNangrongCampus(
     enableShadows(g);
     tagClickable(g, 'flagpole', handles);
     scene.add(g);
+  }
+
+  // 3.2.5 ซุ้มที่นั่งทรงโค้งสีครีมประดับลายไทย (ฝั่งซ้ายและขวา หน้าอาคาร 1 ซุ้มละ 6 ที่นั่ง)
+  {
+    const createCreamThaiArchGazebo = () => {
+      const gz = new THREE.Group();
+      const gw = 4.0;
+      const gd = 5.6;
+
+      // Cream raised tile plinth + golden border rim
+      const base = new THREE.Mesh(new THREE.BoxGeometry(gw, 0.24, gd), mats.plazaTile);
+      base.position.y = 0.12;
+      const baseRim = new THREE.Mesh(new THREE.BoxGeometry(gw + 0.16, 0.08, gd + 0.16), mats.wallCream);
+      baseRim.position.y = 0.24;
+      gz.add(base, baseRim);
+
+      // 6 Cream columns (3 left, 3 right) with Thai gold lotus pedestals & capitals
+      for (const px of [-1.72, 1.72]) {
+        for (const pz of [-2.4, 0, 2.4]) {
+          const plinthCol = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 0.36), mats.goldTrim);
+          plinthCol.position.set(px, 0.38, pz);
+          const col = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.45, 0.24), mats.wallCream);
+          col.position.set(px, 1.7, pz);
+          const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.14, 0.22, 6), mats.goldTrim);
+          cap.position.set(px, 2.98, pz);
+          gz.add(plinthCol, col, cap);
+        }
+      }
+
+      // Upper Thai-patterned frieze beams along left & right eaves
+      for (const px of [-1.72, 1.72]) {
+        const sideFrieze = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.48, gd - 0.3), mats.thaiPatternMat);
+        sideFrieze.position.set(px, 2.86, 0);
+        gz.add(sideFrieze);
+      }
+
+      // Cream curved barrel arch roof + gold Thai ridge finial & Kanok arch fascia
+      const archRoof = createBarrelRoof(gw + 0.25, 1.5, gd + 0.35, mats.wallCream);
+      archRoof.position.y = 3.05;
+      gz.add(archRoof);
+
+      const ridgeTrim = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, gd + 0.45), mats.goldTrim);
+      ridgeTrim.position.set(0, 4.6, 0);
+      gz.add(ridgeTrim);
+
+      // Front & rear cream Thai-patterned curved arch tympanum plaques + gold Thai spire finials
+      for (const fz of [-gd / 2 - 0.08, gd / 2 + 0.08]) {
+        const plaque = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.75, 0.14, 16, 1, false, -Math.PI / 2, Math.PI), mats.thaiPatternMat);
+        plaque.rotation.x = Math.PI / 2;
+        plaque.rotation.z = Math.PI / 2;
+        plaque.scale.set(1.0, 1.0, 0.62);
+        plaque.position.set(0, 3.05, fz);
+        gz.add(plaque);
+
+        const finial = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.68, 6), mats.goldTrim);
+        finial.position.set(0, 4.86, fz);
+        gz.add(finial);
+      }
+
+      // 6 Distinct Cream & Gold Seats inside (3 on left side + 3 on right side)
+      for (const sx of [-1.18, 1.18]) {
+        for (const sz of [-1.75, 0, 1.75]) {
+          const seatLeg = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.72), mats.goldTrim);
+          seatLeg.position.set(sx, 0.42, sz);
+          const seatTop = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.14, 0.92), mats.wallCream);
+          seatTop.position.set(sx, 0.62, sz);
+          const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.38, 0.88), mats.wallCream);
+          backrest.position.set(sx + (sx < 0 ? -0.27 : 0.27), 0.84, sz);
+          gz.add(seatLeg, seatTop, backrest);
+        }
+      }
+
+      // Warm hanging Thai lantern inside curved ceiling
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), mats.cafeGlowMat);
+      bulb.position.set(0, 3.95, 0);
+      bulb.userData.noShadow = true;
+      gz.add(bulb);
+      addHalo(gz, 0, 3.95, 0, 0.72, mats.haloWarmMat);
+
+      return gz;
+    };
+
+    for (const gx of [-20.6, 8.6]) {
+      const gazebo = createCreamThaiArchGazebo();
+      gazebo.position.set(gx, 0, 11.4);
+      enableShadows(gazebo);
+      tagClickable(gazebo, 'building-1', handles);
+      scene.add(gazebo);
+    }
   }
 
   // 3.3 อาคารเรียน 1 (3 ชั้น หลังคากระเบื้อง + ภายในครบทั้ง 3 ชั้น)
@@ -2890,27 +3046,23 @@ export function buildNangrongCampus(
     shaft.position.set(8.5, 12.25, 0.2);
     g.add(shaft);
 
-    // Glowing lobby windows & floor lights on all 7 floors of the right-side stairwell shaft
+    // Glowing lobby windows & floor lights on all 7 floors of the right-side stairwell shaft (OFF in evening, ON at night)
     for (let f = 0; f < 7; f++) {
       const fy = 0.5 + f * 3.1 + 1.6;
-      const lobbyFront = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.15, 0.2), mats.windowGlass);
+      const lobbyFront = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.15, 0.2), mats.schoolBuildingWindowMat);
       lobbyFront.position.set(8.5, fy, 5.92);
       g.add(lobbyFront);
-      const lobbyLamp = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.1, 0.16), mats.buildingLightMat);
+      const lobbyLamp = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.1, 0.16), mats.schoolBuildingLightMat);
       lobbyLamp.position.set(8.5, fy + 0.72, 5.96);
       lobbyLamp.userData.noShadow = true;
       g.add(lobbyLamp);
-
-      const lobbySide = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.15, 3.8), mats.windowGlass);
-      lobbySide.position.set(11.12, fy, 0.2);
-      g.add(lobbySide);
     }
 
     // Top school name plaque "โรงเรียนนางรอง" (สีน้ำเงิน)
     const topSign = new THREE.Mesh(new THREE.BoxGeometry(10, 2.2, 0.3), mats.bldg5SignMat);
     topSign.position.set(-2, 20.5, 5.45);
     g.add(topSign);
-    const topSignLight = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.12, 0.28), mats.buildingLightMat);
+    const topSignLight = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.12, 0.28), mats.schoolBuildingLightMat);
     topSignLight.position.set(-2, 21.75, 5.55);
     topSignLight.userData.noShadow = true;
     g.add(topSignLight);
@@ -3406,28 +3558,147 @@ export function buildNangrongCampus(
     hallRoof.position.set(0, 7.0, -2.5);
     g.add(hallRoof);
 
-    // Orange-brick Thai front portico (+Z local -> becomes -X left after rotation)
+    // Orange-brick Thai front portico & ornate royal entrance (+Z local -> faces Building 1 / Promenade)
     const porch = new THREE.Mesh(new THREE.BoxGeometry(15, 5.0, 5.2), mats.wallPeachBrick);
     porch.position.set(0, 2.75, 7.5);
     g.add(porch);
+
+    // Wide stepped ceremonial entrance stairs + Thai lotus balustrades
+    for (const [stW, stZ, stY, stD] of [
+      [7.4, 10.65, 0.42, 0.75],
+      [6.8, 11.02, 0.28, 0.72],
+      [6.2, 11.38, 0.14, 0.7],
+    ] as [number, number, number, number][]) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(stW, 0.16, stD), mats.plazaTile);
+      step.position.set(0, stY, stZ);
+      g.add(step);
+    }
+    for (const bx of [-3.65, 3.65]) {
+      const bal = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.75, 1.45), mats.wallCream);
+      bal.position.set(bx, 0.62, 10.85);
+      const lotusBase = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.35, 0.54), mats.wallCream);
+      lotusBase.position.set(bx, 0.85, 11.45);
+      const lotusBud = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.55, 6), mats.goldTrim);
+      lotusBud.position.set(bx, 1.28, 11.45);
+      g.add(bal, lotusBase, lotusBud);
+    }
+
+    // Grand central arched Thai double entrance doors + warm interior glow + Thai Kanok side reliefs
+    const portalFrame = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.85, 0.3), mats.goldTrim);
+    portalFrame.position.set(0, 2.42, 10.12);
+    const portalArch = new THREE.Mesh(new THREE.ConeGeometry(2.3, 1.25, 4), mats.goldTrim);
+    portalArch.rotation.y = Math.PI / 4;
+    portalArch.scale.set(1.2, 1.0, 0.22);
+    portalArch.position.set(0, 4.42, 10.14);
+    const portalSpire = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.85, 6), mats.goldTrim);
+    portalSpire.position.set(0, 5.1, 10.18);
+    const teakDoor = new THREE.Mesh(new THREE.BoxGeometry(3.55, 3.15, 0.26), mats.wallWoodDark);
+    teakDoor.position.set(0, 2.08, 10.18);
+    const doorSeam = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.1, 0.3), mats.goldTrim);
+    doorSeam.position.set(0, 2.08, 10.2);
+    const doorTransom = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.65, 0.26), mats.lampGlowMat);
+    doorTransom.position.set(0, 3.92, 10.18);
+    doorTransom.userData.noShadow = true;
+    g.add(portalFrame, portalArch, portalSpire, teakDoor, doorSeam, doorTransom);
+
+    // Decorative Thai Lai Kanok frieze plaques & golden-framed side windows flanking the entrance
+    for (const sideX of [-4.6, 4.6]) {
+      const panelFrame = new THREE.Mesh(new THREE.BoxGeometry(3.1, 2.4, 0.22), mats.goldTrim);
+      panelFrame.position.set(sideX, 2.45, 10.1);
+      const thaiRelief = new THREE.Mesh(new THREE.BoxGeometry(2.85, 1.15, 0.24), mats.thaiPatternMat);
+      thaiRelief.position.set(sideX, 1.85, 10.12);
+      const sideGlowWin = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.95, 0.24), mats.windowGlass);
+      sideGlowWin.position.set(sideX, 3.05, 10.12);
+      g.add(panelFrame, thaiRelief, sideGlowWin);
+    }
+
+    // Full-width cream & gold Thai Lai Kanok beam band across top of front portico
+    const thaiHeaderBand = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.56, 0.28), mats.thaiPatternMat);
+    thaiHeaderBand.position.set(0, 4.92, 10.24);
+    g.add(thaiHeaderBand);
+
+    // Symmetrical Thai lotus-capped portico pillars (wide open central entrance, no center pillar blocking door)
+    for (const px of [-5.8, -2.7, 2.7, 5.8]) {
+      const ped = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.38, 0.76), mats.goldTrim);
+      ped.position.set(px, 0.68, 10.35);
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.48, 3.9, 0.48), mats.wallWhite);
+      col.position.set(px, 2.82, 10.35);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.26, 0.42, 8), mats.goldTrim);
+      cap.position.set(px, 4.82, 10.35);
+      // Curved golden Khan Thuay (คันทวย) Thai eave bracket
+      const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.9, 0.68), mats.goldTrim);
+      bracket.position.set(px, 4.35, 10.65);
+      bracket.rotation.x = 0.55;
+      g.add(ped, col, cap, bracket);
+    }
+
+    // Tiered Thai gable roofs + ornate front gable tympanums, Bai Raka bargeboards, Chofa & Hang Hong
     const porchRoof1 = createGableRoof(17, 3.2, 5.8, mats.roofOrangeTile);
     porchRoof1.position.set(0, 5.25, 7.5);
     g.add(porchRoof1);
-    const porchRoof2 = createGableRoof(8, 2.2, 2.8, mats.roofOrangeTile);
-    porchRoof2.position.set(0, 4.4, 9.8);
+    const porchRoof2 = createGableRoof(8.6, 2.35, 3.4, mats.roofOrangeTile);
+    porchRoof2.position.set(0, 4.5, 9.75);
     g.add(porchRoof2);
 
-    for (let px = -5.5; px <= 5.5; px += 2.75) {
-      const col = new THREE.Mesh(new THREE.BoxGeometry(0.55, 5.0, 0.55), mats.wallWhite);
-      col.position.set(px, 2.75, 10.2);
-      g.add(col);
-    }
+    const addThaiGableOrnament = (gw: number, gh: number, baseY: number, frontZ: number) => {
+      // Triangular Thai patterned tympanum (หน้าบันลายไทย) + golden sunburst crest
+      const tympShape = new THREE.Shape();
+      tympShape.moveTo(-gw * 0.44, 0.14);
+      tympShape.lineTo(gw * 0.44, 0.14);
+      tympShape.lineTo(0, gh * 0.88);
+      tympShape.closePath();
+      const tympGeo = new THREE.ShapeGeometry(tympShape);
+      const tymp = new THREE.Mesh(tympGeo, mats.thaiPatternMat);
+      tymp.position.set(0, baseY, frontZ + 0.04);
+      g.add(tymp);
 
-    // Portico ceiling warm light strip
+      const emblem = new THREE.Mesh(new THREE.CylinderGeometry(gh * 0.22, gh * 0.22, 0.16, 12), mats.goldTrim);
+      emblem.rotation.x = Math.PI / 2;
+      emblem.position.set(0, baseY + gh * 0.36, frontZ + 0.08);
+      g.add(emblem);
+
+      // Sloped golden Bai Raka / Panlom bargeboards along both roof slopes
+      const hw = gw / 2;
+      const slopeLen = Math.hypot(hw + 0.2, gh);
+      const slopeAng = Math.atan2(gh, hw + 0.2);
+      for (const side of [-1, 1]) {
+        const barge = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.24, 0.2), mats.goldTrim);
+        barge.position.set(side * (hw * 0.5), baseY + gh * 0.5 + 0.04, frontZ + 0.05);
+        barge.rotation.z = -side * slopeAng;
+        g.add(barge);
+
+        // Hang Hong (หางหงส์) curved golden eave tip finials
+        const hangHong = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.72, 6), mats.goldTrim);
+        hangHong.position.set(side * (hw + 0.15), baseY + 0.32, frontZ + 0.08);
+        hangHong.rotation.z = -side * 0.48;
+        g.add(hangHong);
+      }
+
+      // Soaring golden Chofa (ช่อฟ้า) spire at the gable apex
+      const chofaBase = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 0.55, 6), mats.goldTrim);
+      chofaBase.position.set(0, baseY + gh + 0.18, frontZ + 0.06);
+      chofaBase.rotation.x = 0.22;
+      const chofaTip = new THREE.Mesh(new THREE.ConeGeometry(0.14, 1.15, 6), mats.goldTrim);
+      chofaTip.position.set(0, baseY + gh + 0.88, frontZ + 0.22);
+      chofaTip.rotation.x = 0.32;
+      g.add(chofaBase, chofaTip);
+    };
+
+    addThaiGableOrnament(17, 3.2, 5.25, 10.4);
+    addThaiGableOrnament(8.6, 2.35, 4.5, 11.45);
+
+    // Portico ceiling warm light strip + 2 hanging golden Thai lanterns
     const audLight = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.12, 0.25), mats.buildingLightMat);
-    audLight.position.set(0, 4.95, 9.8);
+    audLight.position.set(0, 4.42, 10.65);
     audLight.userData.noShadow = true;
     g.add(audLight);
+    for (const lx of [-2.7, 2.7]) {
+      const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.42, 6), mats.cafeGlowMat);
+      lantern.position.set(lx, 4.1, 10.8);
+      lantern.userData.noShadow = true;
+      g.add(lantern);
+      addHalo(g, lx, 4.1, 10.8, 0.78, mats.haloWarmMat);
+    }
 
     g.rotation.y = -Math.PI / 2;
     g.position.set(28.5, 0, 7.8);
@@ -3710,10 +3981,13 @@ export function buildNangrongCampus(
       addHalo(g, lx, 7.45, 0, 0.72, mats.haloWarmMat);
     }
 
-    // "ห้องดนตรีไทย (ชั้น 2)" Signboard
+    // "ห้องดนตรีไทย (ชั้น 2)" Signboards on both sides (including facing Building 6 front road)
     const thaiSign = new THREE.Mesh(new THREE.BoxGeometry(6.2, 1.05, 0.2), mats.thaiMusicSignMat);
     thaiSign.position.set(0, 8.2, d / 2 + 0.25);
-    g.add(thaiSign);
+    const thaiSignSouth = new THREE.Mesh(new THREE.BoxGeometry(6.2, 1.05, 0.2), mats.thaiMusicSignMat);
+    thaiSignSouth.rotation.y = Math.PI;
+    thaiSignSouth.position.set(0, 8.2, -d / 2 - 0.25);
+    g.add(thaiSign, thaiSignSouth);
 
     // High industrial pitched roof + clerestory monitor above Floor 2
     const roof = createGableRoof(d + 1.3, 2.3, w + 1.2, mats.roofDarkGrey);
@@ -3724,37 +3998,64 @@ export function buildNangrongCampus(
     monitor.position.y = 9.7;
     g.add(monitor);
 
-    // Left-side External Staircase rising up to Floor 2 Thai Music Room (ทางขึ้นชั้นสองด้านซ้ายของตึก)
-    const stairX = -w / 2 - 0.85;
-    // Upper Floor 2 balcony landing on left side
-    const topLanding = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.24, 3.0), mats.wallConcrete);
-    topLanding.position.set(stairX, 4.25, -1.6);
-    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 3.0), mats.steelBlue);
-    topRail.position.set(stairX - 1.0, 4.8, -1.6);
-    const topDoor = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.2, 1.4), mats.wallWoodDark);
-    topDoor.position.set(-w / 2 - 0.05, 5.45, -1.6);
-    g.add(topLanding, topRail, topDoor);
+    // South-side External Staircase rising directly from the Building 6 front road edge (-Z) up to Floor 2 Thai Music Room
+    const stairZ = -d / 2 - 1.05; // -5.25 local (world z = -31.05, cleanly between building wall -30.0 and Bldg 6 road -33.1)
+    // Entry sidewalk pad meeting Building 6 front road curb (-7.3 local = world -33.1)
+    const entryPad = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.16, 1.25), mats.plazaTile);
+    entryPad.position.set(-4.4, 0.08, -6.72);
+    g.add(entryPad);
 
-    // Stair steps ascending smoothly from front-left ground (+Z) to Floor 2 landing (-Z)
-    const stepCount = 12;
-    for (let s = 0; s < stepCount; s++) {
-      const sy = 0.4 + ((s + 0.5) / stepCount) * 3.85;
-      const sz = 3.6 - (s / stepCount) * 4.0;
-      const step = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.24, 0.44), mats.wallConcrete);
-      step.position.set(stairX, sy, sz);
+    // Lower flight (3 steps climbing North from Building 6 road edge to mid-landing)
+    for (let s = 0; s < 3; s++) {
+      const sy = 0.28 + s * 0.36;
+      const sz = -6.38 + s * 0.42;
+      const step = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.22, 0.44), mats.wallConcrete);
+      step.position.set(-4.4, sy, sz);
       g.add(step);
     }
-    // Sloped steel stringer & outer handrail on left staircase
-    const stairRail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 5.6), mats.steelBlue);
-    stairRail.position.set(stairX - 0.85, 3.25, 1.55);
-    stairRail.rotation.x = 0.72;
-    const stairStringer = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.26, 5.7), mats.wallMatteBlack);
-    stairStringer.position.set(stairX - 0.85, 2.25, 1.55);
-    stairStringer.rotation.x = 0.72;
-    const stairLamp = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.12, 0.8), mats.lampGlowMat);
-    stairLamp.position.set(stairX - 0.4, 5.2, -1.6);
+
+    // Mid-landing turning East along South facade
+    const midLanding = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.24, 1.75), mats.wallConcrete);
+    midLanding.position.set(-4.4, 1.32, stairZ);
+    const midPost = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.2, 0.16), mats.steelBlue);
+    midPost.position.set(-5.38, 1.1, stairZ - 0.8);
+    g.add(midLanding, midPost);
+
+    // Upper main flight (9 steps rising East from mid-landing up to Floor 2 landing)
+    const stepCount = 9;
+    for (let s = 0; s < stepCount; s++) {
+      const sy = 1.62 + (s / (stepCount - 1)) * 2.48;
+      const sx = -3.0 + (s / (stepCount - 1)) * 4.9;
+      const step = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.24, 1.65), mats.wallConcrete);
+      step.position.set(sx, sy, stairZ);
+      g.add(step);
+    }
+
+    // Floor 2 upper balcony landing & entrance door into Thai Music Room facing South (Building 6 side)
+    const topLanding = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.24, 1.85), mats.wallConcrete);
+    topLanding.position.set(3.2, 4.25, stairZ);
+    const topRailFront = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.9, 0.1), mats.steelBlue);
+    topRailFront.position.set(3.2, 4.8, stairZ - 0.88);
+    const topRailEnd = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 1.85), mats.steelBlue);
+    topRailEnd.position.set(4.5, 4.8, stairZ);
+    const topDoor = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.2, 0.2), mats.wallWoodDark);
+    topDoor.position.set(3.2, 5.45, -d / 2 + 0.08);
+    g.add(topLanding, topRailFront, topRailEnd, topDoor);
+
+    // Sloped outer handrail & black steel stringer along the Building 6-facing flight
+    const stairRail = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.14, 0.1), mats.steelBlue);
+    stairRail.position.set(-0.55, 3.35, stairZ - 0.82);
+    stairRail.rotation.z = 0.46;
+    const stairStringer = new THREE.Mesh(new THREE.BoxGeometry(5.7, 0.24, 0.16), mats.wallMatteBlack);
+    stairStringer.position.set(-0.55, 2.45, stairZ - 0.82);
+    stairStringer.rotation.z = 0.46;
+    const entryRail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 1.6), mats.steelBlue);
+    entryRail.position.set(-5.25, 1.05, -6.05);
+    entryRail.rotation.x = -0.58;
+    const stairLamp = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.12, 0.25), mats.lampGlowMat);
+    stairLamp.position.set(3.2, 6.75, -d / 2 - 0.35);
     stairLamp.userData.noShadow = true;
-    g.add(stairRail, stairStringer, stairLamp);
+    g.add(stairRail, stairStringer, entryRail, stairLamp);
 
     // Thai Classical Music Instruments & Animated Students inside Floor 2
     const createSeatedMusician = (
@@ -5316,7 +5617,7 @@ export function buildNangrongCampus(
     [-46, 0, 68], [33, 0, 72], [44, 0, 72],
     [-48, 0, 42], [-48, 0, 56], [-48, 0, 32], [-42, 0, 29],
     // Promenade trees (clear of alleys at x=-22 and x=14 and Right Auditorium road at x=54.2)
-    [-26, 0, 17.5], [-17.5, 0, 17.5], [8, 0, 17.5], [18.5, 0, 18.0], [24, 0, 18.0], [42, 0, 18.0], [50.2, 0, 18.0],
+    [-26, 0, 17.5], [-17.5, 0, 17.5], [18.5, 0, 18.0], [24, 0, 18.0], [42, 0, 18.0], [50.2, 0, 18.0],
     // Cafe courtyard lush shade trees (strictly inside courtyard bounds, clear of all roads & right-corner cafe)
     [-18.0, 0, -35.8], [-18.0, 0, -28.5], [-13.5, 0, -36.5], [-13.5, 0, -26.5],
     [-8.0, 0, -36.8], [-7.5, 0, -27.2], [-6.5, 0, -23.0], [0.0, 0, -24.2],
@@ -5362,10 +5663,10 @@ export function buildNangrongCampus(
   scene.add(trunkInst);
   scene.add(crownInst);
 
-  // Additional decorative trees around the flagpole plaza (removed the 2 trees on the road at check-in)
-  for (const [tx, tz] of [[-17, 11], [5, 11]]) {
-    const t = createTreeGroup(mats, 0.9, Math.abs(tx));
-    t.position.set(tx, 0, tz);
+  // Additional decorative trees centered inside the two flagpole lawns (including moved right-side Building 1 tree inside front garden, clear of gazebos & road)
+  for (const [tx, tz] of [[-14.2, 13.0], [1.1, 11.4], [3.6, 15.0]]) {
+    const t = createTreeGroup(mats, 0.9, Math.abs(tx + tz));
+    t.position.set(tx, 0.25, tz);
     enableShadows(t);
     scene.add(t);
   }
@@ -5414,17 +5715,17 @@ export function buildNangrongCampus(
 
   // Campus street lamps lining ALL major walkways, alleys & plazas
   for (const [lx, lz] of [
-    // Entrance, Guardhouse, Sign, Scan Point, Buddha Sala & Blue Walkway
-    [-64, 69], [-52, 69], [-42, 69], [-56, 56], [-56, 44], [-56, 30], [-56, 18],
-    // Central Promenade (front of Dome 2, Flagpole, Building 1, Auditorium, Restrooms LGBT, PE)
-    [-38, 18], [-25, 18], [-16, 18], [4, 18], [18, 18], [32, 18], [52, 18], [73, 24], [90, 24],
-    // West campus road (past Building 5, Council, Infirmary, Car Garage, Shops, Teacher Houses)
-    [-56, -4], [-56, -24], [-56, -40], [-56, -55], [-56, -72],
-    // Inner walkway alleys (x=-22 and x=14)
-    [-22, 4], [-22, -16], [-22, -36], [-22, -55], [-22, -76],
-    [14, 4], [14, -18], [14, -40], [14, -60], [14, -78],
-    // East walkway & Gate 2
-    [54, -8], [54, -28], [54, -48], [64, 68], [72, 54],
+    // Entrance, Guardhouse, Sign, Scan Point, Buddha Sala & Blue Walkway (cleanly on roadsides)
+    [-64.4, 69], [-52, 69], [-42, 69], [-64.4, 56], [-64.4, 44], [-64.4, 30], [-55.4, 17.5],
+    // Central Promenade (along south sidewalk curb outside promenade asphalt & auditorium plinth)
+    [-38, 17.5], [-25, 17.5], [-16, 17.5], [4, 17.5], [18, 17.7], [32, 17.7], [51.2, 17.5], [73, 24], [90, 24],
+    // West campus road (east roadside curb clear of x=-63.75..-56.25 asphalt & cross-roads)
+    [-55.4, -4], [-55.4, -24], [-55.4, -40], [-55.4, -55], [-55.4, -72],
+    // Inner walkway alleys (moved from road centers onto roadside curbs clear of asphalt & intersections)
+    [-26.7, 4], [-25.4, -16], [-25.4, -36.5], [-25.4, -55], [-25.4, -73.2],
+    [10.5, 6.8], [10.5, -27.5], [10.5, -40], [10.5, -61.5], [17.4, -78],
+    // East walkway & Gate 2 (off Right Auditorium road & Gate 2 driveway/shed curbs)
+    [51.2, -6.6], [54, -28], [54, -48], [63.2, 68], [72.8, 54],
     // Outer roads outside school perimeter walls (ไฟข้างถนนนอกโรงเรียน: หน้าโรงเรียน, ถนนด้านซ้าย, ถนนด้านหลัง)
     // Main Northern Road curbs (z=76.6 & z=87.4)
     [-96, 76.6], [-74, 76.6], [-50, 76.6], [-28, 76.6], [-4, 76.6], [20, 76.6], [44, 76.6], [84, 76.6], [108, 76.6],
@@ -5461,14 +5762,14 @@ export function buildNangrongCampus(
   addCampusPointLight(-20, 13.5, 48, 0xf0f9ff, 95, 50, 1.15, 20); // Football Pitch West Half
   addCampusPointLight(8, 13.5, 48, 0xf0f9ff, 95, 50, 1.15, 20); // Football Pitch East Half
 
-  // 4) Buildings (every floor & zone)
-  addCampusPointLight(-6, 5.8, 6.0, 0xffe4a0, 38, 32, 1.25, 10); // Building 1 (3 floors)
-  addCampusPointLight(-6, 4.6, -9.0, 0xffe4a0, 36, 28, 1.25, 10); // Building 2 (2 floors)
-  addCampusPointLight(-4, 5.8, -49.0, 0xffe4a0, 38, 28, 1.25, 10); // Building 3 (3 floors)
-  addCampusPointLight(-4, 5.8, -78.5, 0xffe4a0, 38, 28, 1.25, 10); // Building 4 (3 floors)
-  addCampusPointLight(-40, 5.5, -13.0, 0xffe4a0, 42, 32, 1.25, 11); // Building 5 Lower Floors + Parent Assoc Hall + PR + Waterfall Garden
-  addCampusPointLight(-40, 17.5, -13.0, 0xffe4a0, 44, 30, 1.25, 11); // Building 5 Upper Floors (4-7F)
-  addCampusPointLight(36, 6.5, -38.0, 0xffe4a0, 38, 32, 1.25, 10); // Building 6 (4 floors)
+  // 4) Buildings (Buildings 1-6 stay unlit in Evening mode, illuminated at Night)
+  addCampusPointLight(-6, 5.8, 6.0, 0xffe4a0, 38, 32, 1.25, 0); // Building 1 (3 floors)
+  addCampusPointLight(-6, 4.6, -9.0, 0xffe4a0, 36, 28, 1.25, 0); // Building 2 (2 floors)
+  addCampusPointLight(-4, 5.8, -49.0, 0xffe4a0, 38, 28, 1.25, 0); // Building 3 (3 floors)
+  addCampusPointLight(-4, 5.8, -78.5, 0xffe4a0, 38, 28, 1.25, 0); // Building 4 (3 floors)
+  addCampusPointLight(-40, 5.5, -13.0, 0xffe4a0, 42, 32, 1.25, 0); // Building 5 Lower Floors
+  addCampusPointLight(-40, 17.5, -13.0, 0xffe4a0, 44, 30, 1.25, 0); // Building 5 Upper Floors (4-7F)
+  addCampusPointLight(36, 6.5, -38.0, 0xffe4a0, 38, 32, 1.25, 0); // Building 6 (4 floors)
   addCampusPointLight(24, 5.5, 7.5, 0xffe4a0, 38, 30, 1.25, 10); // Auditorium Portico & Promenade
   addCampusPointLight(44.3, 5.5, 7.8, 0xe0f2fe, 40, 28, 1.25, 11); // Table Tennis Arena (5 Courts)
   addCampusPointLight(34, 6.5, -19.0, 0xffe4a0, 44, 34, 1.25, 11); // Library, Canteen & Industrial Building 2F Thai Music Room

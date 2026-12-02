@@ -413,36 +413,26 @@ export function buildBuilding1Interior(
   }
   for (const bayIdx of [0, 1, 3, 4]) {
     const cx = -w / 2 + (bayIdx + 0.5) * bayW2;
-    buildStandardClassroom(batch, mats, cx, y2, bayW2 - 0.4, d, { withStudents: true, cols: 3, rows: 2 });
-    const teacher = createAnimatedPerson(mats, { shirtHex: 0xfef3c7, seated: false });
-    teacher.group.position.set(cx + 0.25, y2, -d / 2 + 1.6);
-    buildingGroup.add(teacher.group);
-    handles.indoorActors.push({ torso: teacher.torso, armL: teacher.armL, armR: teacher.armR, phase: bayIdx * 0.8, mode: 'teach' });
+    buildStandardClassroom(batch, mats, cx, y2, bayW2 - 0.4, d, { withStudents: false, cols: 3, rows: 2 });
   }
-  // Center bay (bayIdx = 2): ห้องหมวดภาษาไทย (โต๊ะครู 10 ตัว + ครูนั่งทำงาน)
+  // Center bay (bayIdx = 2): ห้องหมวดภาษาไทย (โต๊ะครู 10 ตัว ไม่มีคน)
   const thaiDeptX = 0;
   for (let row = 0; row < 2; row++) {
     for (let col = 0; col < 5; col++) {
       const ox = -2.4 + col * 1.2;
       const oz = -1.7 + row * 2.6;
       addOfficeDesk(batch, mats, thaiDeptX + ox, y2, oz, 0, true, mats.wallPeachBrick);
-      if ((row + col) % 2 === 0) {
-        const t = createAnimatedPerson(mats, { shirtHex: 0xfef08a, seated: true });
-        t.group.position.set(thaiDeptX + ox, y2, oz - 0.52);
-        buildingGroup.add(t.group);
-        handles.indoorActors.push({ torso: t.torso, armL: t.armL, armR: t.armR, phase: row * 1.5 + col, mode: 'work' });
-      }
     }
   }
 
-  // --- ชั้น 3 (f = 2): ห้องเรียนภาษาไทย 5 ห้อง (มีโต๊ะเรียน + ทีวีทุกห้อง) ---
+  // --- ชั้น 3 (f = 2): ห้องเรียนภาษาไทย 5 ห้อง (มีโต๊ะเรียน + ทีวีทุกห้อง ไม่มีคน) ---
   const y3 = 0.5 + fh * 2 + 0.24;
   for (let i = 1; i < 5; i++) {
     addPartition(batch, mats, -w / 2 + i * bayW2, y3, d, fh - 0.3);
   }
   for (let bayIdx = 0; bayIdx < 5; bayIdx++) {
     const cx = -w / 2 + (bayIdx + 0.5) * bayW2;
-    buildStandardClassroom(batch, mats, cx, y3, bayW2 - 0.4, d, { withStudents: true, cols: 3, rows: 2 });
+    buildStandardClassroom(batch, mats, cx, y3, bayW2 - 0.4, d, { withStudents: false, cols: 3, rows: 2 });
   }
 
   batch.flushInto(buildingGroup);
@@ -484,7 +474,7 @@ export function buildBuilding2Interior(
   // Ground-level: ห้องศิลปะ (ใต้ห้องนาฏศิลป์!) y = 0.24 .. 2.30
   const artY = 0.24;
   batch.addBox('artFloor', mats.plazaTile, rx, artY - 0.06, 0, 7.2, 0.14, d - 0.3);
-  batch.addBox('artGlassF', mats.clearGalleryGlass, rx, artY + 1.0, d / 2 - 0.12, 6.8, 1.9, 0.1);
+  batch.addBox('artGlassF', mats.buildingShowcaseGlass, rx, artY + 1.0, d / 2 - 0.12, 6.8, 1.9, 0.1);
   // Easels + colorful canvases + kids painting
   const canvasColors = [0xf43f5e, 0x3b82f6, 0xfacc15, 0x10b981];
   for (let k = 0; k < 3; k++) {
@@ -628,7 +618,7 @@ export function buildBuilding3Interior(
     }
     for (let bay = 0; bay < 5; bay++) {
       const cx = -w / 2 + (bay + 0.5) * bayW;
-      buildStandardClassroom(batch, mats, cx, fy, bayW - 0.4, d, { withStudents: true, cols: 3, rows: 2 });
+      buildStandardClassroom(batch, mats, cx, fy, bayW - 0.4, d, { withStudents: false, cols: 3, rows: 2 });
     }
   }
 
@@ -656,7 +646,7 @@ export function buildBuilding4Interior(
   }
   for (let bay = 0; bay < 5; bay++) {
     const cx = -w / 2 + (bay + 0.5) * bayW1;
-    buildStandardClassroom(batch, mats, cx, y1, bayW1 - 0.35, d, { withStudents: true, cols: 2, rows: 2 });
+    buildStandardClassroom(batch, mats, cx, y1, bayW1 - 0.35, d, { withStudents: false, cols: 2, rows: 2 });
   }
   // Bay 5 (ขวาสุด): ห้องหมวดคณิตศาสตร์
   const mathX = -w / 2 + 5.5 * bayW1;
@@ -704,7 +694,7 @@ export function buildBuilding4Interior(
   }
   for (let bay = 0; bay < 5; bay++) {
     const cx = -w / 2 + (bay + 0.5) * bayW3;
-    buildStandardClassroom(batch, mats, cx, y3, bayW3 - 0.4, d, { withStudents: true, cols: 3, rows: 2 });
+    buildStandardClassroom(batch, mats, cx, y3, bayW3 - 0.4, d, { withStudents: false, cols: 3, rows: 2 });
   }
 
   batch.flushInto(buildingGroup);
@@ -789,12 +779,8 @@ export function buildBuilding5Interior(
       addOfficeDesk(batch, mats, cx - 0.65, y3, -1.5, 0, true);
       addOfficeDesk(batch, mats, cx + 0.65, y3, -1.5, 0, true);
       addOfficeDesk(batch, mats, cx, y3, 1.4, 0, true);
-      const sciTeacher = createAnimatedPerson(mats, { shirtHex: 0xffffff, seated: true, scale: 0.9 });
-      sciTeacher.group.position.set(cx, y3, 0.88);
-      buildingGroup.add(sciTeacher.group);
-      handles.indoorActors.push({ torso: sciTeacher.torso, armL: sciTeacher.armL, armR: sciTeacher.armR, phase: 2.1, mode: 'work' });
     } else {
-      buildStandardClassroom(batch, mats, cx, y3, bayW5 - 0.25, d, { withStudents: true, cols: 2, rows: 2 });
+      buildStandardClassroom(batch, mats, cx, y3, bayW5 - 0.25, d, { withStudents: false, cols: 2, rows: 2 });
     }
   }
 
@@ -806,7 +792,7 @@ export function buildBuilding5Interior(
     }
     for (let bay = 0; bay < 5; bay++) {
       const cx = minX + (bay + 0.5) * bayW5;
-      buildStandardClassroom(batch, mats, cx, fy, bayW5 - 0.25, d, { withStudents: true, cols: 2, rows: 2 });
+      buildStandardClassroom(batch, mats, cx, fy, bayW5 - 0.25, d, { withStudents: false, cols: 2, rows: 2 });
     }
   }
 
@@ -890,7 +876,7 @@ export function buildBuilding6Interior(
       addPartition(batch, mats, sx, fy, d, fh - 0.3);
     }
     for (const cx of [-12.1, -5.05, 0, 4.95, 12.0]) {
-      buildStandardClassroom(batch, mats, cx, fy, 3.5, d, { withStudents: true, cols: 2, rows: 2 });
+      buildStandardClassroom(batch, mats, cx, fy, 3.5, d, { withStudents: false, cols: 2, rows: 2 });
     }
   }
 

@@ -107,10 +107,11 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       renderer.toneMappingExposure = 1.02;
       stars.visible = false;
       mats.cloudMat.color.setHex(0xffe6cc);
+      mats.setShowcaseWindowsMode('evening');
       mats.windowGlass.emissive.setHex(0xf59e0b);
-      mats.windowGlass.emissiveIntensity = 0.55;
+      mats.windowGlass.emissiveIntensity = 0.65;
       mats.lampGlowMat.emissiveIntensity = 1.1;
-      mats.buildingLightMat.emissiveIntensity = 0.9;
+      mats.buildingLightMat.emissiveIntensity = 1.2;
       mats.domeLightMat.emissiveIntensity = 1.0;
       mats.cafeGlowMat.emissiveIntensity = 1.1;
       mats.parkLampMat.emissiveIntensity = 1.0;
@@ -144,10 +145,11 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       renderer.toneMappingExposure = 1.06;
       stars.visible = true;
       mats.cloudMat.color.setHex(0x172033);
+      mats.setShowcaseWindowsMode('night');
       mats.windowGlass.emissive.setHex(0xfde047);
-      mats.windowGlass.emissiveIntensity = 1.45;
+      mats.windowGlass.emissiveIntensity = 1.5;
       mats.lampGlowMat.emissiveIntensity = 2.4;
-      mats.buildingLightMat.emissiveIntensity = 2.6;
+      mats.buildingLightMat.emissiveIntensity = 2.8;
       mats.domeLightMat.emissiveIntensity = 2.8;
       mats.cafeGlowMat.emissiveIntensity = 2.6;
       mats.parkLampMat.emissiveIntensity = 2.4;
@@ -181,6 +183,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       renderer.toneMappingExposure = 1.08;
       stars.visible = false;
       mats.cloudMat.color.setHex(0xffffff);
+      mats.setShowcaseWindowsMode('day');
       mats.windowGlass.emissive.setHex(0x1e3a8a);
       mats.windowGlass.emissiveIntensity = 0.18;
       mats.lampGlowMat.emissiveIntensity = 0.12;
