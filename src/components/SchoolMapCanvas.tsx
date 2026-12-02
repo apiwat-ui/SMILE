@@ -773,6 +773,55 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         mc.mesh.rotation.y = Math.atan2(_trackTangent.x, _trackTangent.z);
       }
 
+      // Wheelie-popping motorcycle riding from Gate 2 to Nong Ta Mu with 2 riders, exhaust sparks & smoke
+      for (let i = 0; i < animHandles.wheelieMotos.length; i++) {
+        const wm = animHandles.wheelieMotos[i];
+        const cycle = (elapsed + wm.phase) % wm.cycleSec;
+        const rideWindow = wm.cycleSec * 0.92;
+        const u = cycle < rideWindow ? cycle / rideWindow : 1;
+        wm.curve.getPointAt(u, _trackPos);
+        wm.curve.getTangentAt(u, _trackTangent);
+        wm.root.position.copy(_trackPos);
+        wm.root.rotation.y = Math.atan2(_trackTangent.x, _trackTangent.z);
+
+        const pitch = -0.51 + Math.sin(elapsed * 4.8 + i) * 0.055;
+        wm.wheeliePivot.rotation.x = pitch;
+        wm.frontWheel.rotation.x += dt * 11;
+        wm.rearWheel.rotation.x += dt * (cycle < rideWindow ? 14 : 6);
+
+        const cosP = Math.cos(pitch);
+        const sinP = Math.sin(pitch);
+        const exY = 0.31;
+        const exZ = -0.39;
+        const tipX = -0.24;
+        const tipY = 0.32 + exY * cosP - exZ * sinP;
+        const tipZ = -0.6 + exY * sinP + exZ * cosP;
+
+        for (let sIdx = 0; sIdx < wm.sparks.length; sIdx++) {
+          const sp = wm.sparks[sIdx];
+          const su = (elapsed * 3.1 + sp.offset) % 1;
+          sp.mesh.position.set(
+            tipX + sp.vx * su,
+            Math.max(0.03, tipY + sp.vy * su - 0.55 * su * su),
+            tipZ + sp.vz * su
+          );
+          const sc = Math.max(0.05, (1 - su) * 1.15);
+          sp.mesh.scale.setScalar(sc);
+        }
+
+        for (let pIdx = 0; pIdx < wm.smokePuffs.length; pIdx++) {
+          const puff = wm.smokePuffs[pIdx];
+          const pu = (elapsed * 1.15 + puff.offset) % 1;
+          puff.mesh.position.set(
+            tipX + puff.vx * pu + Math.sin(elapsed * 4 + puff.offset * 6) * 0.09 * pu,
+            tipY + puff.vy * pu,
+            tipZ + puff.vz * pu
+          );
+          puff.mesh.scale.setScalar(0.28 + pu * 1.45);
+          puff.mat.opacity = (1 - pu) * (1 - pu) * 0.68;
+        }
+      }
+
       // Sports Day cheering stand spectators (seated cheering + dancing cheerleaders)
       for (let i = 0; i < animHandles.cheerSpecs.length; i++) {
         const cs = animHandles.cheerSpecs[i];

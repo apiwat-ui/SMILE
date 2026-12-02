@@ -71,6 +71,17 @@ export interface AnimatedSceneHandles {
     cycleSec: number;
     phase: number;
   }[];
+  wheelieMotos: {
+    root: THREE.Group;
+    wheeliePivot: THREE.Group;
+    frontWheel: THREE.Object3D;
+    rearWheel: THREE.Object3D;
+    curve: THREE.CatmullRomCurve3;
+    cycleSec: number;
+    phase: number;
+    sparks: { mesh: THREE.Mesh; offset: number; vx: number; vy: number; vz: number }[];
+    smokePuffs: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; offset: number; vx: number; vy: number; vz: number }[];
+  }[];
   workers: {
     armL: THREE.Object3D;
     armR: THREE.Object3D;
@@ -1147,6 +1158,7 @@ export function buildNangrongCampus(
     fans: [],
     parkingCars: [],
     motorcycleMovers: [],
+    wheelieMotos: [],
     workers: [],
     cheerSpecs: [],
     thaiMusicians: [],
@@ -1279,6 +1291,18 @@ export function buildNangrongCampus(
     terrainGroup.add(dash);
   }
 
+  // East Connector Lane linking Gate 2 / Main Northern Road directly to Nong Ta Mu Park (ถนนเชื่อมประตู 2 -> หนองตาหมู่)
+  addRoad(106.8, 32.5, 3.6, 89.5);
+  for (let z = -8; z <= 73; z += 5.5) {
+    const dash = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.02, 2.4), mats.wallWhite);
+    dash.position.set(106.8, 0.17, z);
+    terrainGroup.add(dash);
+  }
+  const nongTaMuEntryPad = new THREE.Mesh(new THREE.BoxGeometry(9.0, 0.1, 7.2), mats.road);
+  nongTaMuEntryPad.position.set(110.5, 0.11, -12.0);
+  nongTaMuEntryPad.receiveShadow = true;
+  terrainGroup.add(nongTaMuEntryPad);
+
   // Left entrance road running North->South past Blue Walkway, Heart Check-in, Garage & Teacher Housing
   addRoad(-60, 0.5, 7.5, 157);
   // Central promenade road in front of Dome 2, Building 1, Auditorium (extends cleanly to x=56.4 to join Right Auditorium Road)
@@ -1355,8 +1379,8 @@ export function buildNangrongCampus(
   addBlackCampusRoad(35.5, -35.5, 37.5, 4.8);
   // หน้าอาคาร 7 เป็นถนนดำ
   addBlackCampusRoad(35.5, -67.8, 37.5, 4.6);
-  // หลังอาคาร 1 เป็นถนนดำ (เชื่อมจากซอยฝั่งซ้ายไปฝั่งขวาหลังอาคาร 1)
-  addBlackCampusRoad(-4.0, -6.65, 36.0, 3.6);
+  // หลังอาคาร 1 เป็นถนนดำ (ขยับชิดอาคาร 1 เพื่อเปิดพื้นที่สวนน้ำหน้าอาคาร 2 ฝั่งซ้าย)
+  addBlackCampusRoad(-4.0, -5.3, 36.0, 2.5);
   // หลังอาคาร 2 เป็นถนนดำ
   addBlackCampusRoad(-4.0, -20.2, 30.5, 3.4);
   // หน้าอาคาร 3 เป็นถนนดำ (ขยับถอยตามอาคาร 3 แนวเดียวกับห้องแนะแนว)
@@ -1534,6 +1558,207 @@ export function buildNangrongCampus(
     enableShadows(g);
     tagClickable(g, 'main-gate', handles);
     scene.add(g);
+
+    // Wheelie-popping motorcycle with 2 riders, exhaust pipe, sparks & exhaust smoke riding from Gate 2 to Nong Ta Mu
+    {
+      const root = new THREE.Group();
+      root.position.set(68.8, 0.16, 73.5);
+      root.rotation.y = Math.PI / 2;
+
+      // Pivot at rear axle so tilting -X lifts front wheel high in a classic wheelie while rear tire stays grounded
+      const wheeliePivot = new THREE.Group();
+      wheeliePivot.position.set(0, 0.32, -0.6);
+      root.add(wheeliePivot);
+
+      const bikeRed = mats.getColorMat(0xdc2626);
+      const trimBlack = mats.wallMatteBlack;
+      const chromeMat = mats.steelSilver;
+      const tireGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.16, 12);
+      tireGeo.rotateZ(Math.PI / 2);
+      const rimGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.18, 10);
+      rimGeo.rotateZ(Math.PI / 2);
+
+      // Rear wheel (centered at pivot origin)
+      const rearWheel = new THREE.Group();
+      rearWheel.add(new THREE.Mesh(tireGeo, trimBlack), new THREE.Mesh(rimGeo, chromeMat));
+      wheeliePivot.add(rearWheel);
+
+      // Front wheel (extended forward +Z = +1.26)
+      const frontWheel = new THREE.Group();
+      frontWheel.position.set(0, 0, 1.26);
+      frontWheel.add(new THREE.Mesh(tireGeo, trimBlack), new THREE.Mesh(rimGeo, chromeMat));
+      wheeliePivot.add(frontWheel);
+
+      // Swingarm, main frame, sporty fuel tank & long dual seat
+      const swingarm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.72), chromeMat);
+      swingarm.position.set(0, 0.04, 0.28);
+      const engine = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.42), chromeMat);
+      engine.position.set(0, 0.18, 0.52);
+      const frameBody = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 1.12), bikeRed);
+      frameBody.position.set(0, 0.36, 0.44);
+      const tank = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.24, 0.46), bikeRed);
+      tank.position.set(0, 0.52, 0.72);
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.88), trimBlack);
+      seat.position.set(0, 0.48, 0.14);
+      const rearFender = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 0.36), bikeRed);
+      rearFender.position.set(0, 0.42, -0.22);
+      rearFender.rotation.x = 0.28;
+      const tailLight = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.08), mats.getColorMat(0xef4444));
+      tailLight.position.set(0, 0.44, -0.38);
+      tailLight.userData.noShadow = true;
+
+      // Front fork, shield & bright headlight
+      for (const fx of [-0.13, 0.13]) {
+        const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.86, 6), chromeMat);
+        fork.position.set(fx, 0.38, 1.12);
+        fork.rotation.x = -0.34;
+        wheeliePivot.add(fork);
+      }
+      const frontCowl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 0.24), bikeRed);
+      frontCowl.position.set(0, 0.68, 0.96);
+      const headlight = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.1), mats.lampGlowMat);
+      headlight.position.set(0, 0.7, 1.1);
+      headlight.userData.noShadow = true;
+      const handlebar = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.07, 0.07), trimBlack);
+      handlebar.position.set(0, 0.82, 0.92);
+      wheeliePivot.add(swingarm, engine, frameBody, tank, seat, rearFender, tailLight, frontCowl, headlight, handlebar);
+
+      // Angled Exhaust Pipe on right side sticking out backward with glowing hot core tip
+      const exhaustGroup = new THREE.Group();
+      exhaustGroup.position.set(-0.24, 0.14, 0.2);
+      exhaustGroup.rotation.x = -0.22; // tilts upward cleanly along rear body
+      const headerPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.45, 8), chromeMat);
+      headerPipe.rotation.x = Math.PI / 2;
+      headerPipe.position.set(0, -0.02, 0.18);
+      const muffler = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.072, 0.62, 8), trimBlack);
+      muffler.rotation.x = Math.PI / 2;
+      muffler.position.set(0, 0.04, -0.28);
+      const mufflerBand = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.1, 8), chromeMat);
+      mufflerBand.rotation.x = Math.PI / 2;
+      mufflerBand.position.set(0, 0.04, -0.54);
+      const exhaustCore = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.06, 8), mats.getColorMat(0xf97316));
+      exhaustCore.rotation.x = Math.PI / 2;
+      exhaustCore.position.set(0, 0.04, -0.6);
+      exhaustCore.userData.noShadow = true;
+      exhaustGroup.add(headerPipe, muffler, mufflerBand, exhaustCore);
+      wheeliePivot.add(exhaustGroup);
+
+      // Helper for adding seated riders (Driver + Pillion Passenger)
+      const addRider = (
+        zPos: number,
+        jacketColor: number,
+        helmetColor: number,
+        torsoTilt: number,
+        armTilt: number
+      ) => {
+        const rg = new THREE.Group();
+        rg.position.set(0, 0.52, zPos);
+
+        const hips = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.18, 0.28), mats.getColorMat(0x1e293b));
+        hips.position.y = 0.08;
+        for (const lx of [-0.19, 0.19]) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.46, 0.18), mats.getColorMat(0x1e293b));
+          leg.position.set(lx, -0.1, 0.1);
+          leg.rotation.x = -0.35;
+          rg.add(leg);
+        }
+
+        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.26), mats.getColorMat(jacketColor));
+        torso.position.set(0, 0.4, -0.02);
+        torso.rotation.x = torsoTilt;
+        rg.add(torso);
+
+        for (const ax of [-0.25, 0.25]) {
+          const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.46, 0.12), mats.getColorMat(jacketColor));
+          arm.position.set(ax, 0.48, 0.2);
+          arm.rotation.x = armTilt;
+          rg.add(arm);
+        }
+
+        const helmet = new THREE.Mesh(new THREE.IcosahedronGeometry(0.24, 1), mats.getColorMat(helmetColor));
+        helmet.position.set(0, 0.82, torsoTilt * 0.25);
+        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.13, 0.16), trimBlack);
+        visor.position.set(0, 0.81, torsoTilt * 0.25 + 0.16);
+        rg.add(helmet, visor);
+
+        wheeliePivot.add(rg);
+      };
+
+      // Rider 1: Driver holding raised handlebars
+      addRider(0.44, 0x0f172a, 0xfacc15, 0.28, -1.05);
+      // Rider 2: Pillion passenger holding tightly behind driver
+      addRider(0.02, 0x2563eb, 0xf8fafc, 0.36, -0.92);
+
+      // Default elevated wheelie angle (~29 degrees upward)
+      wheeliePivot.rotation.x = -0.51;
+
+      // Glowing Exhaust Sparks (14 ballistic yellow/orange particles shooting out behind the exhaust)
+      const sparkColors = [0xfef08a, 0xfacc15, 0xf97316, 0xef4444];
+      const sparks: AnimatedSceneHandles['wheelieMotos'][number]['sparks'] = [];
+      for (let i = 0; i < 14; i++) {
+        const sparkMat = new THREE.MeshBasicMaterial({ color: sparkColors[i % sparkColors.length] });
+        const spark = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.16), sparkMat);
+        spark.userData.noShadow = true;
+        root.add(spark);
+        sparks.push({
+          mesh: spark,
+          offset: i / 14,
+          vx: (((i * 7) % 11) - 5) * 0.08,
+          vy: -0.25 + (((i * 5) % 9) - 4) * 0.09,
+          vz: -1.6 - (i % 4) * 0.45,
+        });
+      }
+
+      // Billowing Exhaust Smoke Puffs (12 expanding translucent puffs rising & trailing behind)
+      const smokePuffs: AnimatedSceneHandles['wheelieMotos'][number]['smokePuffs'] = [];
+      for (let i = 0; i < 12; i++) {
+        const smokeMat = new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0xe2e8f0 : 0xcbd5e1,
+          transparent: true,
+          opacity: 0.72,
+          depthWrite: false,
+        });
+        const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.24, 0), smokeMat);
+        puff.userData.noShadow = true;
+        root.add(puff);
+        smokePuffs.push({
+          mesh: puff,
+          mat: smokeMat,
+          offset: i / 12,
+          vx: (((i * 3) % 7) - 3) * 0.07,
+          vy: 0.65 + (i % 3) * 0.22,
+          vz: -2.2 - (i % 4) * 0.38,
+        });
+      }
+
+      // Continuous path from Gate 2 -> East along Main Northern Road -> South along East Connector Road -> Nong Ta Mu
+      const gate2ToNongTaMuCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(68.8, 0.16, 73.5),
+        new THREE.Vector3(70.5, 0.16, 77.8),
+        new THREE.Vector3(88.0, 0.16, 78.2),
+        new THREE.Vector3(105.6, 0.16, 77.5),
+        new THREE.Vector3(106.8, 0.16, 56.0),
+        new THREE.Vector3(106.8, 0.16, 20.0),
+        new THREE.Vector3(108.5, 0.16, 0.0),
+        new THREE.Vector3(113.8, 0.16, -12.0),
+        new THREE.Vector3(114.6, 0.16, -28.0),
+        new THREE.Vector3(115.2, 0.16, -46.0),
+      ]);
+
+      enableShadows(root);
+      scene.add(root);
+      handles.wheelieMotos.push({
+        root,
+        wheeliePivot,
+        frontWheel,
+        rearWheel,
+        curve: gate2ToNongTaMuCurve,
+        cycleSec: 15.0,
+        phase: 0,
+        sparks,
+        smokePuffs,
+      });
+    }
   }
 
   // 2.3 จุดสแกนใบหน้า & สแกนวัตถุ
@@ -2096,8 +2321,8 @@ export function buildNangrongCampus(
         gz.add(sideFrieze);
       }
 
-      // Cream curved barrel arch roof + gold Thai ridge finial & Kanok arch fascia
-      const archRoof = createBarrelRoof(gw + 0.25, 1.5, gd + 0.35, mats.wallCream);
+      // Light-brick curved barrel arch roof + gold Thai ridge finial & Kanok arch fascia
+      const archRoof = createBarrelRoof(gw + 0.25, 1.5, gd + 0.35, mats.wallPeachBrick);
       archRoof.position.y = 3.05;
       gz.add(archRoof);
 
@@ -2119,16 +2344,28 @@ export function buildNangrongCampus(
         gz.add(finial);
       }
 
-      // 6 Distinct Cream & Gold Seats inside (3 on left side + 3 on right side)
-      for (const sx of [-1.18, 1.18]) {
-        for (const sz of [-1.75, 0, 1.75]) {
-          const seatLeg = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.72), mats.goldTrim);
-          seatLeg.position.set(sx, 0.42, sz);
-          const seatTop = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.14, 0.92), mats.wallCream);
-          seatTop.position.set(sx, 0.62, sz);
-          const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.38, 0.88), mats.wallCream);
-          backrest.position.set(sx + (sx < 0 ? -0.27 : 0.27), 0.84, sz);
-          gz.add(seatLeg, seatTop, backrest);
+      // Long central table + 2 long cream/gold benches (โต๊ะยาวนั่งพักหน้าอาคาร 1)
+      const longTableTop = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 4.3), mats.wallCream);
+      longTableTop.position.set(0, 0.86, 0);
+      const longTableTrim = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.06, 4.35), mats.goldTrim);
+      longTableTrim.position.set(0, 0.8, 0);
+      gz.add(longTableTop, longTableTrim);
+      for (const tz of [-1.55, 1.55]) {
+        const tLeg = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.56, 0.18), mats.goldTrim);
+        tLeg.position.set(0, 0.52, tz);
+        gz.add(tLeg);
+      }
+
+      for (const bx of [-1.06, 1.06]) {
+        const benchTop = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 4.3), mats.wallCream);
+        benchTop.position.set(bx, 0.58, 0);
+        const benchBack = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.34, 4.25), mats.wallCream);
+        benchBack.position.set(bx + (bx < 0 ? -0.2 : 0.2), 0.78, 0);
+        gz.add(benchTop, benchBack);
+        for (const bz of [-1.65, 0, 1.65]) {
+          const bLeg = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.32, 0.18), mats.goldTrim);
+          bLeg.position.set(bx, 0.38, bz);
+          gz.add(bLeg);
         }
       }
 
@@ -2194,6 +2431,240 @@ export function buildNangrongCampus(
     enableShadows(b2);
     tagClickable(b2, 'building-2', handles);
     scene.add(b2);
+  }
+
+  // 3.4.5 สวนน้ำขนาดเล็กหน้าอาคาร 2 (ฝั่งซ้ายแต่ไม่ซ้ายมาก: นางเงือก คนเป่าปี่ ยักษ์ 1 ตัวในน้ำ และน้ำตกไหล)
+  {
+    const wg = new THREE.Group();
+
+    // Natural stone pond basin & shimmering water
+    const stoneRim = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.55, 0.34, 14), mats.rockGrey);
+    stoneRim.scale.set(1.22, 1.0, 0.56);
+    stoneRim.position.set(0, 0.17, 0);
+    const pondWater = new THREE.Mesh(new THREE.CylinderGeometry(2.08, 2.08, 0.36, 14), mats.waterfallStream);
+    pondWater.scale.set(1.2, 1.0, 0.53);
+    pondWater.position.set(0, 0.19, 0);
+    wg.add(stoneRim, pondWater);
+
+    // Decorative rock outcrop cliff on left side with continuously flowing waterfall
+    for (const [rx, ry, rz, rs] of [
+      [-1.75, 0.52, -0.35, 0.72],
+      [-1.15, 0.68, -0.58, 0.64],
+      [-1.55, 1.15, -0.52, 0.54],
+      [-0.45, 0.36, -0.68, 0.42],
+      [1.7, 0.38, -0.35, 0.46],
+    ] as [number, number, number, number][]) {
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rs, 0), mats.rockGrey);
+      rock.position.set(rx, ry, rz);
+      rock.rotation.set(rx * 0.5, rz * 0.9, ry * 0.3);
+      wg.add(rock);
+    }
+
+    // Flowing water sheet + animated falling water drops & splashes
+    const wfTop = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.14, 0.55), mats.waterfallStream);
+    wfTop.position.set(-1.38, 1.05, -0.35);
+    wfTop.rotation.x = 0.28;
+    const wfFall = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.95, 0.16), mats.waterfallStream);
+    wfFall.position.set(-1.38, 0.65, -0.08);
+    wfFall.rotation.x = -0.18;
+    wg.add(wfTop, wfFall);
+
+    for (let d = 0; d < 6; d++) {
+      const drop = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.24, 0.12),
+        d % 2 === 0 ? mats.waterfallFoam : mats.waterfallStream
+      );
+      drop.position.set(-1.55 + (d % 3) * 0.17, 0.35 + ((d * 0.25) % 0.65), -0.02 + (d % 2) * 0.06);
+      wg.add(drop);
+      handles.waterfallDrops.push({
+        mesh: drop,
+        speed: 1.6 + (d % 3) * 0.4,
+        minY: 0.26,
+        maxY: 1.08,
+      });
+    }
+    for (let s = 0; s < 4; s++) {
+      const splash = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 0), mats.waterfallFoam);
+      splash.position.set(-1.55 + s * 0.14, 0.34, 0.14 + (s % 2) * 0.1);
+      wg.add(splash);
+      handles.waterfallSplashes.push({ mesh: splash, phase: s * 1.1 });
+    }
+
+    // Shrubs & floating lotus blossoms around pond edge
+    for (const [bx, bz] of [[-2.35, 0.45], [2.25, 0.48], [-2.1, -0.75]]) {
+      const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.36, 0), mats.foliageLight);
+      bush.position.set(bx, 0.32, bz);
+      wg.add(bush);
+    }
+    for (const [lx, lz] of [[-0.4, 0.45], [0.25, -0.25], [1.45, 0.52]]) {
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.04, 8), mats.foliageDark);
+      pad.position.set(lx, 0.38, lz);
+      const lotus = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.16, 6), mats.flowerPink);
+      lotus.position.set(lx, 0.47, lz);
+      wg.add(pad, lotus);
+    }
+
+    // 1) นางเงือก (Mermaid sitting on rock beside the water)
+    {
+      const mermaid = new THREE.Group();
+      const skin = mats.getColorMat(0xf5cfa0);
+      const tailMat = mats.getColorMat(0x14b8a6);
+      const hairMat = mats.wallMatteBlack;
+
+      // Curving fish tail & forked fin resting into water
+      const tailBody = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.11, 0.56, 8), tailMat);
+      tailBody.rotation.z = 0.75;
+      tailBody.position.set(0.18, 0.18, 0.08);
+      const tailTip = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.42, 6), tailMat);
+      tailTip.rotation.z = -1.25;
+      tailTip.position.set(0.52, 0.08, 0.12);
+      const finL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.16), mats.getColorMat(0x38bdf8));
+      finL.position.set(0.72, 0.06, 0.04);
+      finL.rotation.y = 0.35;
+      const finR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.16), mats.getColorMat(0x38bdf8));
+      finR.position.set(0.72, 0.06, 0.2);
+      finR.rotation.y = -0.35;
+
+      // Seated torso, arms & long flowing hair
+      const mTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.42, 8), skin);
+      mTorso.position.set(0, 0.46, 0);
+      const shellTop = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.2), mats.getColorMat(0xf472b6));
+      shellTop.position.set(0, 0.52, 0.04);
+      const mHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), skin);
+      mHead.position.set(0, 0.78, 0);
+      const mHair = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.48, 0.18), hairMat);
+      mHair.position.set(0, 0.66, -0.09);
+      const armL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.32, 0.09), skin);
+      armL.position.set(-0.18, 0.46, 0.06);
+      armL.rotation.z = 0.28;
+      const armR = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.32, 0.09), skin);
+      armR.position.set(0.18, 0.46, 0.06);
+      armR.rotation.z = -0.28;
+      mermaid.add(tailBody, tailTip, finL, finR, mTorso, shellTop, mHead, mHair, armL, armR);
+      mermaid.position.set(-0.48, 0.52, -0.58);
+      mermaid.rotation.y = 0.32;
+      wg.add(mermaid);
+    }
+
+    // 2) คนกำลังเป่าปี่ (Piper sitting/standing on rock ledge playing Thai Pi flute, animated!)
+    {
+      const piper = new THREE.Group();
+      const skin = mats.getColorMat(0xf5cfa0);
+      const robeMat = mats.wallWhite;
+      const sashMat = mats.goldTrim;
+
+      const legs = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.22), mats.getColorMat(0xb45309));
+      legs.position.y = 0.21;
+      const torso = new THREE.Group();
+      torso.position.y = 0.42;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.46, 0.22), robeMat);
+      body.position.y = 0.23;
+      const sash = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 0.24), sashMat);
+      sash.position.y = 0.3;
+      sash.rotation.z = 0.35;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), skin);
+      head.position.y = 0.58;
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.24, 6), sashMat);
+      crown.position.y = 0.78;
+      torso.add(body, sash, head, crown);
+
+      const armL = new THREE.Group();
+      armL.position.set(-0.2, 0.38, 0.04);
+      const armLM = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.36, 0.1), skin);
+      armLM.position.y = -0.14;
+      armL.add(armLM);
+      armL.rotation.set(-1.18, 0, 0.28);
+
+      const armR = new THREE.Group();
+      armR.position.set(0.2, 0.38, 0.04);
+      const armRM = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.36, 0.1), skin);
+      armRM.position.y = -0.14;
+      armR.add(armRM);
+      armR.rotation.set(-1.25, 0, -0.24);
+
+      // Thai Pi flute extending forward from mouth
+      const flute = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.048, 0.62, 8), sashMat);
+      flute.rotation.x = Math.PI / 2 - 0.15;
+      flute.position.set(0, 0.48, 0.38);
+      torso.add(armL, armR, flute);
+
+      piper.add(legs, torso);
+      piper.position.set(-1.18, 0.92, -0.58);
+      piper.rotation.y = 0.45;
+      wg.add(piper);
+
+      handles.thaiMusicians.push({
+        torso,
+        armL,
+        armR,
+        phase: 0.4,
+        instrument: 'flute',
+      });
+    }
+
+    // 3) ยักษ์ 1 ตัวอยู่ในน้ำ (Large Thai Yaksha Giant standing inside the pond water)
+    {
+      const giant = new THREE.Group();
+      const gSkin = mats.getColorMat(0x15803d); // Deep emerald Yaksha skin
+      const armor = mats.roofMaroon;
+      const gold = mats.goldTrim;
+
+      // Submerged lower legs in water + animated water ripple ring around waist/knees
+      const gLegL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.55, 0.24), gSkin);
+      gLegL.position.set(-0.18, 0.22, 0);
+      const gLegR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.55, 0.24), gSkin);
+      gLegR.position.set(0.18, 0.22, 0);
+      const loincloth = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.36, 0.42), armor);
+      loincloth.position.y = 0.52;
+      const gBelt = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.1, 0.44), gold);
+      gBelt.position.y = 0.68;
+
+      const gTorso = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.72, 0.44), gSkin);
+      gTorso.position.y = 1.04;
+      const chestCross = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.14, 0.46), gold);
+      chestCross.position.y = 1.12;
+      chestCross.rotation.z = 0.28;
+
+      const gHead = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.4, 0.4), gSkin);
+      gHead.position.y = 1.58;
+      // Glowing Yaksha eyes & white fangs/tusks
+      for (const ex of [-0.1, 0.1]) {
+        const eye = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.04), mats.wallWhite);
+        eye.position.set(ex, 1.62, 0.21);
+        const tusk = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.12, 4), mats.wallWhite);
+        tusk.position.set(ex * 1.15, 1.48, 0.22);
+        giant.add(eye, tusk);
+      }
+      // Tall Thai Yaksha crown (ชฎายักษ์)
+      const crownBase = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.16, 8), gold);
+      crownBase.position.y = 1.84;
+      const crownSpire = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.46, 6), gold);
+      crownSpire.position.y = 2.12;
+
+      // Broad muscular arms reaching out from water
+      const gArmL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.2), gSkin);
+      gArmL.position.set(-0.5, 1.14, 0.14);
+      gArmL.rotation.set(-0.65, 0, 0.25);
+      const gArmR = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.2), gSkin);
+      gArmR.position.set(0.5, 1.14, 0.14);
+      gArmR.rotation.set(-0.85, 0, -0.25);
+
+      giant.add(gLegL, gLegR, loincloth, gBelt, gTorso, chestCross, gHead, crownBase, crownSpire, gArmL, gArmR);
+      giant.position.set(0.95, 0.12, 0.08);
+      giant.rotation.y = -0.75;
+      wg.add(giant);
+
+      // Animated splash ripple around the giant standing in the water
+      const gRipple = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 0.06, 10), mats.waterfallFoam);
+      gRipple.position.set(0.95, 0.39, 0.08);
+      wg.add(gRipple);
+      handles.waterfallSplashes.push({ mesh: gRipple, phase: 2.2 });
+    }
+
+    wg.position.set(-13.8, 0, -7.95);
+    enableShadows(wg);
+    tagClickable(wg, 'building-2', handles);
+    scene.add(wg);
   }
 
   // 3.5 ลานคาเฟ่กั๋นเอ๋ง & น้ำตกจำลอง & ศาลาที่นั่ง 8 จุด & ต้นไม้ร่มรื่น
@@ -3185,11 +3656,11 @@ export function buildNangrongCampus(
     }
   }
 
-  // 4.6 โรงจอดรถยนต์ชิดกำแพงฝั่งซ้าย (ยาวตั้งแต่ระยะห้องสภาถึงห้องพยาบาล + รถจอดและรถกำลังเข้าจอด)
+  // 4.6 โรงจอดรถยนต์ชิดกำแพงฝั่งซ้าย (ขยายความยาวเพิ่มขึ้น 6 ช่องจอด พร้อมรถจอดและรถกำลังเข้าจอด)
   {
     const g = new THREE.Group();
     const garageW = 6.2;
-    const garageLen = 24.0;
+    const garageLen = 28.2;
 
     // Paved asphalt/concrete parking apron flush against the West brick wall
     const apron = new THREE.Mesh(new THREE.BoxGeometry(garageW + 0.5, 0.14, garageLen + 1.0), mats.pavement);
@@ -3210,7 +3681,7 @@ export function buildNangrongCampus(
     g.add(entryRamp);
 
     // Yellow-black ramp edge markings + entry arrow chevrons along the driveway threshold
-    for (let rz = -10.5; rz <= 10.5; rz += 1.4) {
+    for (let rz = -12.6; rz <= 12.6; rz += 1.4) {
       const strip = new THREE.Mesh(
         new THREE.BoxGeometry(0.22, 0.02, 0.72),
         Math.round(rz * 10) % 28 === 0 ? mats.goldTrim : mats.wallMatteBlack
@@ -3219,20 +3690,20 @@ export function buildNangrongCampus(
       g.add(strip);
     }
 
-    // Complete U-shaped parking bay lines (เส้นจอดรถ 5 ช่องจอด)
-    for (let bz = -10.5; bz <= 10.5; bz += 4.2) {
+    // Complete U-shaped parking bay lines (เส้นจอดรถ 6 ช่องจอด)
+    for (let bz = -12.6; bz <= 12.6; bz += 4.2) {
       const line = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.02, 0.16), mats.wallWhite);
       line.position.set(0.35, 0.15, bz);
       g.add(line);
     }
-    const backLine = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 21.16), mats.wallWhite);
+    const backLine = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 25.36), mats.wallWhite);
     backLine.position.set(-2.0, 0.15, 0);
-    const frontDashLine = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 21.16), mats.goldTrim);
+    const frontDashLine = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 25.36), mats.goldTrim);
     frontDashLine.position.set(2.7, 0.15, 0);
     g.add(backLine, frontDashLine);
 
-    for (let i = 0; i < 5; i++) {
-      const bayZ = -8.4 + i * 4.2;
+    for (let i = 0; i < 6; i++) {
+      const bayZ = -10.5 + i * 4.2;
       const stop = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 1.8), mats.wallMatteBlack);
       stop.position.set(-1.55, 0.19, bayZ);
       const stopAccent = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.11, 0.9), mats.goldTrim);
@@ -3245,7 +3716,7 @@ export function buildNangrongCampus(
     }
 
     // Steel columns along wall side & road side supporting sloped metal carport roof
-    for (let pz = -garageLen / 2 + 1.2; pz <= garageLen / 2 - 1.2; pz += 5.4) {
+    for (let pz = -garageLen / 2 + 1.2; pz <= garageLen / 2 - 1.2; pz += 5.1) {
       const colWall = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 2.65, 6), mats.steelSilver);
       colWall.position.set(-garageW / 2 + 0.35, 1.325, pz);
       g.add(colWall);
@@ -3266,7 +3737,7 @@ export function buildNangrongCampus(
     g.add(fascia);
 
     // Ceiling LED strip lights inside West-wall car garage
-    for (const lz of [-9.6, -4.8, 0, 4.8, 9.6]) {
+    for (const lz of [-11.5, -6.9, -2.3, 2.3, 6.9, 11.5]) {
       const tube = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.1, 2.2), mats.buildingLightMat);
       tube.position.set(0.3, 2.78, lz);
       tube.userData.noShadow = true;
@@ -3274,12 +3745,13 @@ export function buildNangrongCampus(
       addHalo(g, 0.3, 2.72, lz, 0.68, mats.haloCoolMat);
     }
 
-    // 4 Cars neatly parked inside bays along the wall (bays -8.4, -4.2, +4.2, +8.4; center bay 0 left for moving car)
+    // 5 Cars neatly parked inside bays along the wall (center bay -2.1 left open for moving car)
     const parkedCars: [number, number, number][] = [
-      [-8.4, 0xf8fafc, Math.PI],
-      [-4.2, 0x3b82f6, Math.PI],
-      [4.2, 0x1e293b, 0],
-      [8.4, 0xef4444, Math.PI],
+      [-10.5, 0xf8fafc, Math.PI],
+      [-6.3, 0x3b82f6, Math.PI],
+      [2.1, 0x10b981, 0],
+      [6.3, 0x1e293b, 0],
+      [10.5, 0xef4444, Math.PI],
     ];
     for (const [cz, col, rotY] of parkedCars) {
       const car = createLowPolyCar(col, mats);
@@ -3288,7 +3760,7 @@ export function buildNangrongCampus(
       g.add(car);
     }
 
-    g.position.set(-67.2, 0, -46.5);
+    g.position.set(-67.2, 0, -44.4);
     enableShadows(g);
     tagClickable(g, 'left-car-garage', handles);
     scene.add(g);
@@ -3537,7 +4009,7 @@ export function buildNangrongCampus(
     plinth.position.y = 0.25;
     g.add(plinth);
 
-    // Open-interior Auditorium hall (panoramic clear glass side walls + skylight roof so the giant LED movie screen is clearly visible)
+    // Open-interior Auditorium hall (light-brick outer walls, glossy see-through black side glass, closed roof, level floor seating, giant LED movie screen)
     const hallFloor = new THREE.Mesh(new THREE.BoxGeometry(17.4, 0.16, 15.4), mats.wallWoodDark);
     hallFloor.position.set(0, 0.56, -2.5);
     g.add(hallFloor);
@@ -3547,160 +4019,121 @@ export function buildNangrongCampus(
     hallCarpet.position.set(0, 0.65, -0.7);
     g.add(hallCarpet);
 
-    // Solid back wall adjoining the Table Tennis Arena (local z = -10.12 -> world x = 38.62)
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(17.5, 6.5, 0.28), mats.wallCream);
+    // Solid light-brick back wall adjoining the Table Tennis Arena (local z = -10.12 -> world x = 38.62)
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(17.5, 6.5, 0.28), mats.wallPeachBrick);
     backWall.position.set(0, 3.75, -10.12);
     g.add(backWall);
 
-    const backGableWall = createGableRoof(17.5, 4.2, 0.28, mats.wallCream);
+    const backGableWall = createGableRoof(17.5, 4.2, 0.28, mats.wallPeachBrick);
     backGableWall.position.set(0, 7.0, -10.12);
     g.add(backGableWall);
 
-    // Front partition walls flanking the portico entrance + clear glass transom above doorway
+    // Light-brick front partition walls flanking the portico entrance
     for (const fx of [-6.05, 6.05]) {
-      const fWall = new THREE.Mesh(new THREE.BoxGeometry(5.4, 6.5, 0.28), mats.wallCream);
+      const fWall = new THREE.Mesh(new THREE.BoxGeometry(5.4, 6.5, 0.28), mats.wallPeachBrick);
       fWall.position.set(fx, 3.75, 5.12);
       g.add(fWall);
     }
-    const frontHeader = new THREE.Mesh(new THREE.BoxGeometry(6.7, 1.8, 0.28), mats.wallCream);
+    const frontHeader = new THREE.Mesh(new THREE.BoxGeometry(6.7, 1.8, 0.28), mats.wallPeachBrick);
     frontHeader.position.set(0, 6.1, 5.12);
     g.add(frontHeader);
 
-    // Corner structural pillars
+    // Light-brick corner structural pillars
     for (const cx of [-8.55, 8.55]) {
       for (const cz of [-9.95, 5.0]) {
-        const col = new THREE.Mesh(new THREE.BoxGeometry(0.45, 6.5, 0.45), mats.wallCream);
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.45, 6.5, 0.45), mats.wallPeachBrick);
         col.position.set(cx, 3.75, cz);
         g.add(col);
       }
     }
 
-    // Low dado walls + tall crystal-clear panoramic glass along both sides (local x = ±8.66)
+    // Light-brick dado walls + glossy black see-through panoramic glass along both sides (local x = ±8.66)
     for (const sideX of [-8.66, 8.66]) {
-      const dado = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.95, 15.0), mats.wallCream);
+      const dado = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.95, 15.0), mats.wallPeachBrick);
       dado.position.set(sideX, 0.98, -2.5);
-      const longGlass = new THREE.Mesh(new THREE.BoxGeometry(0.12, 5.45, 14.4), mats.clearGalleryGlass);
+      const longGlass = new THREE.Mesh(new THREE.BoxGeometry(0.12, 5.45, 14.4), mats.blackGlossyGlass);
       longGlass.position.set(sideX, 4.18, -2.5);
       longGlass.userData.noShadow = true;
       g.add(dado, longGlass);
-      // Slim cream vertical window mullions along glass side walls
+      // Slim light-brick vertical window mullions along glass side walls
       for (let mz = -8.2; mz <= 3.2; mz += 2.85) {
-        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.22, 5.5, 0.22), mats.wallCream);
+        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.22, 5.5, 0.22), mats.wallPeachBrick);
         mullion.position.set(sideX, 4.18, mz);
         g.add(mullion);
       }
     }
 
-    // Raised stage & Giant LED Cinema Screen mounted on the wall adjoining the Table Tennis Arena
-    const stageDeck = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.72, 3.3), mats.wallWoodDark);
-    stageDeck.position.set(0, 0.96, -8.3);
-    const stageTrim = new THREE.Mesh(new THREE.BoxGeometry(15.26, 0.14, 0.14), mats.goldTrim);
-    stageTrim.position.set(0, 1.26, -6.66);
-    const acousticBackdrop = new THREE.Mesh(new THREE.BoxGeometry(16.2, 5.7, 0.16), mats.wallMatteBlack);
-    acousticBackdrop.position.set(0, 4.05, -9.9);
+    // Giant LED Cinema Screen mounted cleanly on the back wall adjoining the Table Tennis Arena (zero blocks in front of stage)
+    const stageDeck = new THREE.Mesh(new THREE.BoxGeometry(15.0, 0.42, 3.0), mats.wallWoodDark);
+    stageDeck.position.set(0, 0.82, -8.35);
     const ledBezel = new THREE.Mesh(new THREE.BoxGeometry(13.8, 5.25, 0.22), mats.roofMatteBlack);
     ledBezel.position.set(0, 4.18, -9.76);
     const ledGoldFrame = new THREE.Mesh(new THREE.BoxGeometry(14.0, 5.42, 0.14), mats.goldTrim);
-    ledGoldFrame.position.set(0, 4.18, -9.82);
+    ledGoldFrame.position.set(0, 4.18, -9.84);
     const ledMovieScreen = new THREE.Mesh(new THREE.BoxGeometry(13.2, 4.8, 0.08), mats.movieScreenMat);
-    ledMovieScreen.position.set(0, 4.18, -9.62);
+    ledMovieScreen.position.set(0, 4.18, -9.6);
     ledMovieScreen.userData.noShadow = true;
-    g.add(stageDeck, stageTrim, acousticBackdrop, ledGoldFrame, ledBezel, ledMovieScreen);
+    g.add(stageDeck, ledGoldFrame, ledBezel, ledMovieScreen);
 
-    // Stage speaker towers & warm stage edge spots flanking the giant LED screen
-    for (const sx of [-7.42, 7.42]) {
-      const speaker = new THREE.Mesh(new THREE.BoxGeometry(0.88, 3.5, 0.68), mats.roofMatteBlack);
-      speaker.position.set(sx, 3.05, -9.35);
-      const spkTrim = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.14, 0.72), mats.steelBlue);
-      spkTrim.position.set(sx, 4.75, -9.35);
+    // Stage speaker towers flanking the giant LED screen (well clear of screen width)
+    for (const sx of [-7.55, 7.55]) {
+      const speaker = new THREE.Mesh(new THREE.BoxGeometry(0.8, 3.3, 0.62), mats.roofMatteBlack);
+      speaker.position.set(sx, 2.95, -9.4);
+      const spkTrim = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.14, 0.66), mats.steelBlue);
+      spkTrim.position.set(sx, 4.55, -9.4);
       g.add(speaker, spkTrim);
     }
 
-    // Cinema screen glow light illuminating the audience rows
-    const cinemaScreenGlow = new THREE.PointLight(0x7dd3fc, 12, 22, 1.3);
-    cinemaScreenGlow.position.set(0, 4.2, -5.8);
+    // Cinema screen & interior auditorium glow lights so seats and LED screen read clearly through glossy black glass
+    const cinemaScreenGlow = new THREE.PointLight(0x7dd3fc, 15, 24, 1.25);
+    cinemaScreenGlow.position.set(0, 4.2, -5.6);
     cinemaScreenGlow.castShadow = false;
     g.add(cinemaScreenGlow);
 
-    // Tiered red cinema seating rows & seated students watching the movie
+    const hallCeilingGlow = new THREE.PointLight(0xfffbeb, 10, 22, 1.3);
+    hallCeilingGlow.position.set(0, 5.8, -1.0);
+    hallCeilingGlow.castShadow = false;
+    g.add(hallCeilingGlow);
+
+    // Flat same-level red cinema seating rows & seated students across the whole hall
     const seatRowsZ = [-4.6, -2.4, -0.2, 2.0];
     seatRowsZ.forEach((rz, rIdx) => {
-      const riserH = 0.24 + rIdx * 0.22;
       for (const side of [-1, 1]) {
         const blockX = side * 4.35;
-        const riser = new THREE.Mesh(new THREE.BoxGeometry(5.6, riserH, 1.85), mats.wallWoodDark);
-        riser.position.set(blockX, 0.64 + riserH / 2, rz);
         const seatBench = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.34, 0.75), mats.roofMaroon);
-        seatBench.position.set(blockX, 0.64 + riserH + 0.18, rz - 0.15);
+        seatBench.position.set(blockX, 0.64 + 0.18, rz - 0.15);
         const seatBack = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.62, 0.18), mats.roofMaroon);
-        seatBack.position.set(blockX, 0.64 + riserH + 0.52, rz + 0.26);
-        g.add(riser, seatBench, seatBack);
+        seatBack.position.set(blockX, 0.64 + 0.52, rz + 0.26);
+        g.add(seatBench, seatBack);
 
-        // Seated spectators watching the big LED screen (-Z direction)
+        // Seated spectators watching the big LED screen (-Z direction), all at the exact same floor level
         for (const sxOff of [-1.7, 0.0, 1.65]) {
-          if ((rIdx + (sxOff > 0 ? 1 : 0)) % 4 === 3) continue; // natural spacing
+          if ((rIdx + (sxOff > 0 ? 1 : 0)) % 4 === 3) continue;
           const stud = new THREE.Group();
-          const bodyCol = mats.wallWhite;
-          const hairCol = mats.wallMatteBlack;
-          const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.48, 0.26), bodyCol);
+          const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.48, 0.26), mats.wallWhite);
           torso.position.y = 0.24;
           const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), mats.getColorMat(0xf5cfa0));
           head.position.y = 0.62;
-          const hair = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.3), hairCol);
+          const hair = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.3), mats.wallMatteBlack);
           hair.position.set(0, 0.74, 0.02);
           stud.add(torso, head, hair);
-          stud.position.set(blockX + sxOff, 0.64 + riserH + 0.32, rz - 0.1);
+          stud.position.set(blockX + sxOff, 0.64 + 0.32, rz - 0.1);
           g.add(stud);
         }
       }
     });
 
-    // Architectural Silver Metal & Skylight Gable Roof (lets elevated camera angles see inside to the LED screen!)
-    const hallHw = 9.75;
-    const hallRh = 4.2;
-    const hallDepth = 16.5;
-    const slopeLen = Math.hypot(hallHw, hallRh);
-    const slopeAng = Math.atan2(hallRh, hallHw);
-    for (const side of [-1, 1]) {
-      // Crystal-clear skylight roof panel
-      const skylight = new THREE.Mesh(
-        new THREE.BoxGeometry(slopeLen - 0.6, 0.1, hallDepth - 1.8),
-        mats.clearGalleryGlass
-      );
-      skylight.position.set(side * (hallHw / 2), 7.0 + hallRh / 2, -2.5);
-      skylight.rotation.z = -side * slopeAng;
-      skylight.userData.noShadow = true;
-      g.add(skylight);
-
-      // Lower eave silver metal border
-      const eave = new THREE.Mesh(
-        new THREE.BoxGeometry(1.4, 0.22, hallDepth),
-        mats.roofSilverMetal
-      );
-      eave.position.set(side * (hallHw - 0.6), 7.22, -2.5);
-      eave.rotation.z = -side * slopeAng;
-      g.add(eave);
-    }
-    // Silver ridge cap & front/back metal roof trusses
-    const ridgeCap = new THREE.Mesh(
-      new THREE.BoxGeometry(1.15, 0.26, hallDepth),
-      mats.roofSilverMetal
-    );
-    ridgeCap.position.set(0, 7.0 + hallRh - 0.05, -2.5);
-    g.add(ridgeCap);
-
-    for (const tz of [-10.0, -5.8, -1.2, 3.2, 5.1]) {
-      const truss = createGableRoof(19.5, 4.2, tz === -10.0 || tz === 5.1 ? 1.15 : 0.45, mats.roofSilverMetal);
-      truss.position.set(0, 7.0, tz);
-      g.add(truss);
-    }
+    // Completely closed & sealed Silver Metal Gable Roof
+    const hallRoof = createGableRoof(19.5, 4.2, 16.5, mats.roofSilverMetal);
+    hallRoof.position.set(0, 7.0, -2.5);
+    g.add(hallRoof);
 
     // Orange-brick Thai front portico & ornate royal entrance (+Z local -> faces Building 1 / Promenade)
     const porch = new THREE.Mesh(new THREE.BoxGeometry(15, 5.0, 5.2), mats.wallPeachBrick);
     porch.position.set(0, 2.75, 7.5);
     g.add(porch);
 
-    // Wide stepped ceremonial entrance stairs + Thai lotus balustrades
+    // Wide stepped ceremonial entrance stairs + light-brick Thai lotus balustrades
     for (const [stW, stZ, stY, stD] of [
       [7.4, 10.65, 0.42, 0.75],
       [6.8, 11.02, 0.28, 0.72],
@@ -3711,9 +4144,9 @@ export function buildNangrongCampus(
       g.add(step);
     }
     for (const bx of [-3.65, 3.65]) {
-      const bal = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.75, 1.45), mats.wallCream);
+      const bal = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.75, 1.45), mats.wallPeachBrick);
       bal.position.set(bx, 0.62, 10.85);
-      const lotusBase = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.35, 0.54), mats.wallCream);
+      const lotusBase = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.35, 0.54), mats.wallPeachBrick);
       lotusBase.position.set(bx, 0.85, 11.45);
       const lotusBud = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.55, 6), mats.goldTrim);
       lotusBud.position.set(bx, 1.28, 11.45);
@@ -3847,10 +4280,10 @@ export function buildNangrongCampus(
   // 5.1.5 อาคารสนามเทเบิลเทนนิส 5 สนาม (ต่อด้านหลังหอประชุมการเวก พร้อมนักกีฬากำลังแข่งขัน)
   {
     const g = new THREE.Group();
-    const w = 14.6;
+    const w = 12.6;
     const d = 18.2;
 
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 0.42, d + 0.8), mats.plazaTile);
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 0.42, d + 0.8), mats.plazaTile);
     plinth.position.y = 0.21;
     g.add(plinth);
 
@@ -3869,7 +4302,7 @@ export function buildNangrongCampus(
       }
     }
 
-    // Low dado walls & clear panoramic glass around North (+Z), South (-Z), and East (+X) sides
+    // Low dado walls & clear panoramic glass around North (+Z), South (-Z), and East (+X) sides (no portal protruding into Auditorium!)
     const wallN = new THREE.Mesh(new THREE.BoxGeometry(w - 0.2, 1.0, 0.24), mats.wallPeachBrick);
     wallN.position.set(0, 0.9, d / 2 - 0.2);
     const glassN = new THREE.Mesh(new THREE.BoxGeometry(w - 0.6, 3.8, 0.14), mats.clearGalleryGlass);
@@ -3885,10 +4318,7 @@ export function buildNangrongCampus(
     const glassE = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.8, d - 0.6), mats.clearGalleryGlass);
     glassE.position.set(w / 2 - 0.2, 3.3, 0);
 
-    // Connecting corridor portal to Auditorium back wall (-X)
-    const linkPortal = new THREE.Mesh(new THREE.BoxGeometry(1.4, 5.2, 10.5), mats.wallCream);
-    linkPortal.position.set(-w / 2 - 0.3, 3.0, 0);
-    g.add(wallN, glassN, wallS, glassS, wallE, glassE, linkPortal);
+    g.add(wallN, glassN, wallS, glassS, wallE, glassE);
 
     // Silver gable roof with orange trim harmonizing with Auditorium
     const ttRoof = createGableRoof(w + 1.2, 2.8, d + 1.0, mats.roofSilverMetal);
@@ -3990,13 +4420,13 @@ export function buildNangrongCampus(
       }
     });
 
-    g.position.set(44.3, 0, 7.8);
+    g.position.set(45.1, 0, 7.8);
     enableShadows(g);
     tagClickable(g, 'table-tennis-hall', handles);
     scene.add(g);
   }
 
-  // 5.2 ห้องสมุด (ยืดความยาวเชื่อมต่อยาวไปจนถึงด้านหลังตึกอุตสาหกรรม)
+  // 5.2 ห้องสมุด (ยืดความยาวเชื่อมต่อยาวไปจนถึงด้านหลังตึกอุตสาหกรรม + มองทะลุหน้าต่างเห็นชั้นหนังสือและโต๊ะอ่านหนังสือ)
   {
     const g = new THREE.Group();
     const w = 6.8;
@@ -4006,25 +4436,104 @@ export function buildNangrongCampus(
     plinth.position.y = 0.18;
     g.add(plinth);
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(w, 4.1, d), mats.wallPeachBrick);
-    body.position.y = 2.4;
-    g.add(body);
+    // Warm interior hardwood floor
+    const libFloor = new THREE.Mesh(new THREE.BoxGeometry(w - 0.2, 0.12, d - 0.2), mats.wallWoodDark);
+    libFloor.position.y = 0.4;
+    g.add(libFloor);
 
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.45, 0.28, d + 0.45), mats.wallCream);
-    trim.position.y = 4.45;
-    g.add(trim);
+    // Solid light-brick North & South end walls
+    for (const ez of [-d / 2 + 0.15, d / 2 - 0.15]) {
+      const endWall = new THREE.Mesh(new THREE.BoxGeometry(w, 4.1, 0.3), mats.wallPeachBrick);
+      endWall.position.set(0, 2.4, ez);
+      g.add(endWall);
+    }
 
-    // Continuous tall reading-room glass bays along West (alley) and East (courtyard) facades
+    // Low dado walls, upper header beam & clear transparent glass bays along West & East facades
+    for (const sx of [-w / 2 + 0.14, w / 2 - 0.14]) {
+      const dado = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.88, d), mats.wallPeachBrick);
+      dado.position.set(sx, 0.88, 0);
+      const header = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.72, d), mats.wallPeachBrick);
+      header.position.set(sx, 4.08, 0);
+      const clearWin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.45, d - 0.8), mats.clearGalleryGlass);
+      clearWin.position.set(sx, 2.55, 0);
+      clearWin.userData.noShadow = true;
+      g.add(dado, header, clearWin);
+    }
+
+    // Vertical light-brick pilasters & eave lights between window bays
+    for (let bz = -d / 2 + 0.3; bz <= d / 2 - 0.2; bz += 3.8) {
+      for (const sx of [-w / 2 + 0.14, w / 2 - 0.14]) {
+        const pilaster = new THREE.Mesh(new THREE.BoxGeometry(0.28, 4.1, 0.45), mats.wallPeachBrick);
+        pilaster.position.set(sx, 2.4, bz);
+        g.add(pilaster);
+      }
+    }
     for (let bz = -d / 2 + 2.2; bz <= d / 2 - 2.2; bz += 3.8) {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, 1.85, 2.5), mats.windowGlass);
-      win.position.set(0, 2.5, bz);
-      g.add(win);
-
       const eaveTube = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 1.8), mats.buildingLightMat);
       eaveTube.position.set(-w / 2 - 0.15, 4.25, bz);
       eaveTube.userData.noShadow = true;
       g.add(eaveTube);
+
+      // Interior ceiling lights lighting up the bookshelves & reading tables
+      const intStrip = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.08, 0.3), mats.buildingLightMat);
+      intStrip.position.set(0, 4.12, bz);
+      intStrip.userData.noShadow = true;
+      g.add(intStrip);
     }
+
+    // Interior Library Furniture visible through the clear windows:
+    // 1) Central wooden bookshelves filled with colorful books
+    const bookColors = [0xdc2626, 0x2563eb, 0xd97706, 0x059669, 0x7c3aed, 0xfef08a];
+    for (const sz of [-8.4, -4.2, 0.0, 4.2, 8.4]) {
+      const shelfFrame = new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.45, 2.4), mats.wallWoodDark);
+      shelfFrame.position.set(-1.35, 1.68, sz);
+      g.add(shelfFrame);
+
+      // 4 tiers of colorful books visible from outside
+      for (let tier = 0; tier < 4; tier++) {
+        const tierY = 0.85 + tier * 0.55;
+        for (let b = 0; b < 5; b++) {
+          const bookCol = mats.getColorMat(bookColors[(tier + b + Math.abs(Math.round(sz))) % bookColors.length]);
+          const bookRow = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.32, 0.36), bookCol);
+          bookRow.position.set(-1.35, tierY, sz - 0.85 + b * 0.42);
+          g.add(bookRow);
+        }
+      }
+    }
+
+    // 2) Reading tables, chairs, open books & desk lamps along the window bays
+    for (const tz of [-8.8, -5.0, -1.2, 2.6, 6.4, 9.8]) {
+      const tableTop = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 2.1), mats.wallCream);
+      tableTop.position.set(1.25, 1.18, tz);
+      const tLeg = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.72, 1.4), mats.wallWoodDark);
+      tLeg.position.set(1.25, 0.78, tz);
+      const openBook = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.05, 0.6), mats.wallWhite);
+      openBook.position.set(1.25, 1.26, tz - 0.35);
+      const deskLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.22, 6), mats.cafeGlowMat);
+      deskLamp.position.set(1.25, 1.4, tz + 0.4);
+      deskLamp.userData.noShadow = true;
+      g.add(tableTop, tLeg, openBook, deskLamp);
+
+      // Wooden reading chairs on both sides of each reading table
+      for (const cx of [0.25, 2.25]) {
+        for (const czOff of [-0.55, 0.55]) {
+          const chairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.42), mats.roofMaroon);
+          chairSeat.position.set(cx, 0.88, tz + czOff);
+          const chairBack = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.45, 0.42), mats.wallWoodDark);
+          chairBack.position.set(cx + (cx < 1.25 ? -0.18 : 0.18), 1.12, tz + czOff);
+          g.add(chairSeat, chairBack);
+        }
+      }
+    }
+
+    const libLight = new THREE.PointLight(0xffe4a0, 8, 20, 1.3);
+    libLight.position.set(0, 3.6, 0);
+    libLight.castShadow = false;
+    g.add(libLight);
+
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.45, 0.28, d + 0.45), mats.wallCream);
+    trim.position.y = 4.45;
+    g.add(trim);
 
     const roof = createHippedRoof(w + 1.1, 2.1, d + 1.0, mats.roofDarkGrey);
     roof.position.y = 4.6;
@@ -4135,64 +4644,49 @@ export function buildNangrongCampus(
     monitor.position.y = 9.7;
     g.add(monitor);
 
-    // South-side External Staircase rising directly from the Building 6 front road edge (-Z) up to Floor 2 Thai Music Room
-    const stairZ = -d / 2 - 1.05; // -5.25 local (world z = -31.05, cleanly between building wall -30.0 and Bldg 6 road -33.1)
-    // Entry sidewalk pad meeting Building 6 front road curb (-7.3 local = world -33.1)
-    const entryPad = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.16, 1.25), mats.plazaTile);
-    entryPad.position.set(-4.4, 0.08, -6.72);
+    // Left-side External Staircase (-X side facing Library & Campus Center) rising up to Floor 2 Thai Music Room
+    const stairX = -w / 2 - 1.05; // -8.85 local (world x = 28.95, clear of Library east wall at 24.4)
+    // Entry sidewalk pad meeting Building 6 front road curb edge at south corner
+    const entryPad = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.16, 1.35), mats.plazaTile);
+    entryPad.position.set(stairX, 0.08, -4.65);
     g.add(entryPad);
 
-    // Lower flight (3 steps climbing North from Building 6 road edge to mid-landing)
-    for (let s = 0; s < 3; s++) {
-      const sy = 0.28 + s * 0.36;
-      const sz = -6.38 + s * 0.42;
-      const step = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.22, 0.44), mats.wallConcrete);
-      step.position.set(-4.4, sy, sz);
-      g.add(step);
-    }
-
-    // Mid-landing turning East along South facade
-    const midLanding = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.24, 1.75), mats.wallConcrete);
-    midLanding.position.set(-4.4, 1.32, stairZ);
-    const midPost = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.2, 0.16), mats.steelBlue);
-    midPost.position.set(-5.38, 1.1, stairZ - 0.8);
-    g.add(midLanding, midPost);
-
-    // Upper main flight (9 steps rising East from mid-landing up to Floor 2 landing)
-    const stepCount = 9;
+    // Main flight (11 concrete steps climbing North along the left wall up to Floor 2 landing)
+    const stepCount = 11;
     for (let s = 0; s < stepCount; s++) {
-      const sy = 1.62 + (s / (stepCount - 1)) * 2.48;
-      const sx = -3.0 + (s / (stepCount - 1)) * 4.9;
-      const step = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.24, 1.65), mats.wallConcrete);
-      step.position.set(sx, sy, stairZ);
+      const sy = 0.28 + (s / (stepCount - 1)) * 3.82;
+      const sz = -3.75 + (s / (stepCount - 1)) * 5.2;
+      const step = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.24, 0.56), mats.wallConcrete);
+      step.position.set(stairX, sy, sz);
       g.add(step);
     }
 
-    // Floor 2 upper balcony landing & entrance door into Thai Music Room facing South (Building 6 side)
-    const topLanding = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.24, 1.85), mats.wallConcrete);
-    topLanding.position.set(3.2, 4.25, stairZ);
-    const topRailFront = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.9, 0.1), mats.steelBlue);
-    topRailFront.position.set(3.2, 4.8, stairZ - 0.88);
-    const topRailEnd = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 1.85), mats.steelBlue);
-    topRailEnd.position.set(4.5, 4.8, stairZ);
-    const topDoor = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.2, 0.2), mats.wallWoodDark);
-    topDoor.position.set(3.2, 5.45, -d / 2 + 0.08);
-    g.add(topLanding, topRailFront, topRailEnd, topDoor);
+    // Floor 2 upper balcony landing & entrance door on the left side wall (-X) into Thai Music Room
+    const topLanding = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.24, 2.7), mats.wallConcrete);
+    topLanding.position.set(stairX, 4.25, 2.75);
+    const topPostL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 4.25, 0.18), mats.steelBlue);
+    topPostL.position.set(stairX - 0.82, 2.12, 4.0);
+    const topPostR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 4.25, 0.18), mats.steelBlue);
+    topPostR.position.set(stairX - 0.82, 2.12, 1.5);
+    const topRailOuter = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 2.7), mats.steelBlue);
+    topRailOuter.position.set(stairX - 0.88, 4.8, 2.75);
+    const topRailEnd = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.9, 0.1), mats.steelBlue);
+    topRailEnd.position.set(stairX, 4.8, 4.05);
+    const topDoor = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.2, 1.5), mats.wallWoodDark);
+    topDoor.position.set(-w / 2 + 0.08, 5.45, 2.75);
+    g.add(topLanding, topPostL, topPostR, topRailOuter, topRailEnd, topDoor);
 
-    // Sloped outer handrail & black steel stringer along the Building 6-facing flight
-    const stairRail = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.14, 0.1), mats.steelBlue);
-    stairRail.position.set(-0.55, 3.35, stairZ - 0.82);
-    stairRail.rotation.z = 0.46;
-    const stairStringer = new THREE.Mesh(new THREE.BoxGeometry(5.7, 0.24, 0.16), mats.wallMatteBlack);
-    stairStringer.position.set(-0.55, 2.45, stairZ - 0.82);
-    stairStringer.rotation.z = 0.46;
-    const entryRail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 1.6), mats.steelBlue);
-    entryRail.position.set(-5.25, 1.05, -6.05);
-    entryRail.rotation.x = -0.58;
-    const stairLamp = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.12, 0.25), mats.lampGlowMat);
-    stairLamp.position.set(3.2, 6.75, -d / 2 - 0.35);
+    // Sloped outer handrail & black steel stringer along the left-side staircase
+    const stairRail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 6.45), mats.steelBlue);
+    stairRail.position.set(stairX - 0.82, 2.85, -1.15);
+    stairRail.rotation.x = -0.62;
+    const stairStringer = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 6.55), mats.wallMatteBlack);
+    stairStringer.position.set(stairX - 0.82, 1.95, -1.15);
+    stairStringer.rotation.x = -0.62;
+    const stairLamp = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.12, 0.9), mats.lampGlowMat);
+    stairLamp.position.set(-w / 2 - 0.35, 6.75, 2.75);
     stairLamp.userData.noShadow = true;
-    g.add(stairRail, stairStringer, entryRail, stairLamp);
+    g.add(stairRail, stairStringer, stairLamp);
 
     // Thai Classical Music Instruments & Animated Students inside Floor 2
     const createSeatedMusician = (
@@ -4872,47 +5366,47 @@ export function buildNangrongCampus(
       g.add(rampStrip);
     }
 
-    // Long motorcycle parking shelter centered in Gate 2 (โรงจอดรถจักรยานยนต์อยู่ตรงกลางประตู 2)
-    const shedLen = 22;
+    // Extended long motorcycle parking shelter centered in Gate 2 (โรงจอดรถจักรยานยนต์ขยายความยาวเพิ่มขึ้น + มีต้นไม้ขนาบซ้าย-ขวา)
+    const shedLen = 34;
     const floor = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.16, shedLen + 4), mats.pavement);
-    floor.position.set(0, 0.08, -7);
+    floor.position.set(0, 0.08, -13);
     floor.receiveShadow = true;
     g.add(floor);
 
-    // Asphalt center aisle + crisp white & yellow motorcycle parking bay lines (เส้นจอดรถจักรยานยนต์ทั้ง 2 ฝั่ง)
+    // Asphalt center aisle + crisp white & yellow motorcycle parking bay lines (เส้นจอดรถจักรยานยนต์ทั้ง 2 ฝั่งตลอดแนว)
     const motoAisle = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.02, shedLen + 2.6), mats.road);
-    motoAisle.position.set(0, 0.17, -6.8);
+    motoAisle.position.set(0, 0.17, -12.8);
     g.add(motoAisle);
-    for (let az = -17.0; az <= 4.5; az += 2.2) {
+    for (let az = -28.8; az <= 4.5; az += 2.2) {
       const aDash = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 1.1), mats.goldTrim);
       aDash.position.set(0, 0.185, az);
       g.add(aDash);
     }
     for (const sideSign of [-1, 1]) {
-      const innerLine = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 21.0), mats.goldTrim);
-      innerLine.position.set(sideSign * 1.25, 0.175, -6.5);
-      const outerLine = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 21.0), mats.wallWhite);
-      outerLine.position.set(sideSign * 3.55, 0.175, -6.5);
+      const innerLine = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 33.2), mats.goldTrim);
+      innerLine.position.set(sideSign * 1.25, 0.175, -12.6);
+      const outerLine = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 33.2), mats.wallWhite);
+      outerLine.position.set(sideSign * 3.55, 0.175, -12.6);
       g.add(innerLine, outerLine);
-      for (let bz = -17.0; bz <= 4.0; bz += 2.1) {
+      for (let bz = -29.2; bz <= 4.0; bz += 2.1) {
         const stallLine = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.02, 0.12), mats.wallWhite);
         stallLine.position.set(sideSign * 2.4, 0.175, bz);
         g.add(stallLine);
       }
     }
 
-    for (let z = -15; z <= 3; z += 4.5) {
+    for (let z = -27.5; z <= 3.5; z += 4.4) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.8, 6), mats.steelSilver);
       post.position.set(0, 1.4, z);
       g.add(post);
     }
     const roof = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.22, shedLen + 1), mats.roofSilverMetal);
-    roof.position.set(0, 2.9, -6);
+    roof.position.set(0, 2.9, -12);
     roof.rotation.z = 0.1;
     g.add(roof);
 
-    // Bright LED strip lights under the Gate 2 motorcycle garage roof
-    for (const mz of [-14.5, -10.2, -5.8, -1.5, 2.8]) {
+    // Bright LED strip lights under the extended Gate 2 motorcycle garage roof
+    for (const mz of [-26.5, -21.6, -16.7, -11.8, -6.9, -2.0, 2.8]) {
       const tube = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, 2.2), mats.buildingLightMat);
       tube.position.set(0, 2.74, mz);
       tube.userData.noShadow = true;
@@ -4920,32 +5414,43 @@ export function buildNangrongCampus(
       addHalo(g, 0, 2.68, mz, 0.7, mats.haloCoolMat);
     }
 
-    // Cute parked motorbikes neatly aligned inside the painted parking stalls
+    // Cute parked motorbikes neatly aligned inside the extended painted parking stalls (14 bikes)
     const bikeColors = [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0x1e293b];
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 14; i++) {
       const bike = new THREE.Mesh(
         new THREE.BoxGeometry(1.4, 0.85, 0.55),
         new THREE.MeshStandardMaterial({ color: bikeColors[i % bikeColors.length], flatShading: true })
       );
-      bike.position.set(i % 2 === 0 ? -2.35 : 2.35, 0.58, -15.95 + Math.floor(i / 2) * 4.2);
+      bike.position.set(i % 2 === 0 ? -2.35 : 2.35, 0.58, -28.0 + Math.floor(i / 2) * 4.2);
       g.add(bike);
     }
 
-    // Rear security zone behind motorcycle shed:
+    // Lush shade trees flanking BOTH the left (-X) and right (+X) sides of the motorcycle garage
+    for (const tz of [-28.5, -22.2, -15.8, -9.4, -3.0, 2.5]) {
+      const leftTree = createTreeGroup(mats, 0.95 + (Math.abs(tz) % 3) * 0.08, Math.abs(tz) + 2);
+      leftTree.position.set(-6.35, 0.08, tz);
+      g.add(leftTree);
+
+      const rightTree = createTreeGroup(mats, 0.95 + (Math.abs(tz + 1) % 3) * 0.08, Math.abs(tz) + 7);
+      rightTree.position.set(6.35, 0.08, tz);
+      g.add(rightTree);
+    }
+
+    // Rear security zone behind extended motorcycle shed:
     // 2 CCTV cameras mounted at the rear watching the motorcycles
     for (const [cx, rotY] of [[-2.8, 0.2], [2.8, -0.2]] as [number, number][]) {
       const cam = createCctvCamera(mats);
-      cam.position.set(cx, 2.75, -16.8);
+      cam.position.set(cx, 2.75, -28.8);
       cam.rotation.y = rotY;
       g.add(cam);
     }
     // 1 TV monitor at the rear of the motorcycle parking shelter
     const shedTv = createTvMonitor(mats, true);
-    shedTv.position.set(-2.0, 0.16, -18.6);
+    shedTv.position.set(-2.0, 0.16, -30.6);
     g.add(shedTv);
     // 1 Object scanner machine at the rear of the motorcycle parking shelter
     const shedScanner = createObjectScanner(mats);
-    shedScanner.position.set(1.8, 0.16, -18.5);
+    shedScanner.position.set(1.8, 0.16, -30.5);
     g.add(shedScanner);
 
     g.position.set(68, 0, 62);
@@ -5648,10 +6153,10 @@ export function buildNangrongCampus(
       lakeGroup.add(pad);
     }
 
-    // Lush lakeside trees placed safely outside the outer running track (เพิ่มต้นไม้รอบหนองตาหมู่)
+    // Lush lakeside trees placed safely outside the outer running track & Gate 2 -> Nong Ta Mu connector lane
     const shoreTrees: [number, number, number][] = [
-      // West / school-facing park edge (safely east of school brick wall x=104)
-      [-42, -55, 1.2], [-42, -32, 1.35], [-42, -10, 1.25], [-42, 14, 1.3], [-42, 38, 1.35], [-40, 62, 1.35],
+      // West / school-facing park edge (clear of x=106.8 connector road)
+      [-42, -55, 1.2], [-42, -32, 1.35], [-39.0, 42, 1.3], [-37.5, 62, 1.35],
       // North & North-East perimeter
       [-36, -68, 1.3], [-22, -77, 1.45], [-6, -82, 1.5], [10, -82, 1.4], [24, -79, 1.45], [40, -64, 1.35],
       // East perimeter
@@ -5759,8 +6264,8 @@ export function buildNangrongCampus(
     [-18.0, 0, -35.8], [-18.0, 0, -28.5], [-13.5, 0, -36.5], [-13.5, 0, -26.5],
     [-8.0, 0, -36.8], [-7.5, 0, -27.2], [-6.5, 0, -23.0], [0.0, 0, -24.2],
     [4.5, 0, -24.0], [9.5, 0, -24.2], [5.0, 0, -39.5], [-13.0, 0, -40.5],
-    // Left side perimeter (clear space for West-wall car garage & teacher houses)
-    [-68, 0, 55], [-68, 0, 35], [-68, 0, 15], [-68, 0, -5], [-68, 0, -27],
+    // Left side perimeter (clear space for extended West-wall car garage & teacher houses)
+    [-68, 0, 55], [-68, 0, 35], [-68, 0, 15], [-68, 0, -5], [-68, 0, -24.5],
     // Rear perimeter & pond bank
     [-50, 0, -100.5], [-30, 0, -100.5], [-10, 0, -100.5], [10, 0, -100.5], [28, 0, -100.5], [46, 0, -100.5], [68, 0, -96], [88, 0, -94],
     // Right perimeter
@@ -5865,7 +6370,7 @@ export function buildNangrongCampus(
     [51.2, -6.6], [54, -28], [54, -48], [63.2, 68], [72.8, 54],
     // Outer roads outside school perimeter walls (ไฟข้างถนนนอกโรงเรียน: หน้าโรงเรียน, ถนนด้านซ้าย, ถนนด้านหลัง)
     // Main Northern Road curbs (z=76.6 & z=87.4)
-    [-96, 76.6], [-74, 76.6], [-50, 76.6], [-28, 76.6], [-4, 76.6], [20, 76.6], [44, 76.6], [84, 76.6], [108, 76.6],
+    [-96, 76.6], [-74, 76.6], [-50, 76.6], [-28, 76.6], [-4, 76.6], [20, 76.6], [44, 76.6], [84, 76.6], [110.5, 76.6],
     [-85, 87.4], [-38, 87.4], [8, 87.4], [56, 87.4], [98, 87.4],
     // Outer West Road along West wall (x=-83.6)
     [-83.6, 72], [-83.6, 48], [-83.6, 24], [-83.6, 0], [-83.6, -24], [-83.6, -48], [-83.6, -72], [-83.6, -96],

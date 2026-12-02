@@ -92,6 +92,7 @@ export interface CampusMaterials {
   pinkBankMat: THREE.MeshStandardMaterial;
   thaiPatternMat: THREE.MeshStandardMaterial;
   clearGalleryGlass: THREE.MeshStandardMaterial;
+  blackGlossyGlass: THREE.MeshStandardMaterial;
   buildingShowcaseGlass: THREE.MeshStandardMaterial;
   schoolBuildingLightMat: THREE.MeshStandardMaterial;
   schoolBuildingWindowMat: THREE.MeshStandardMaterial;
@@ -1522,6 +1523,16 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
         opacity: 0.24,
         roughness: 0.12,
         metalness: 0.25,
+        depthWrite: false,
+      })
+    ),
+    blackGlossyGlass: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x090d16,
+        transparent: true,
+        opacity: 0.34,
+        roughness: 0.05,
+        metalness: 0.82,
         depthWrite: false,
       })
     ),
