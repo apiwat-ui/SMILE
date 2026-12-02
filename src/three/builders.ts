@@ -1,4 +1,16 @@
 import * as THREE from 'three';
+import {
+  buildBridgestoneInterior,
+  buildBuilding1Interior,
+  buildBuilding2Interior,
+  buildBuilding3Interior,
+  buildBuilding4Interior,
+  buildBuilding5Interior,
+  buildBuilding6Interior,
+  buildCafeGunEngInterior,
+  buildSchoolBankInterior,
+  IndoorActorHandle,
+} from './buildingInteriors';
 import { CampusMaterials } from './materials';
 
 export interface AnimatedSportPlayer {
@@ -84,6 +96,7 @@ export interface AnimatedSceneHandles {
     phase: number;
     instrument: 'ranad' | 'khong' | 'drum' | 'flute';
   }[];
+  indoorActors: IndoorActorHandle[];
   nightLights: {
     light: THREE.PointLight;
     nightIntensity: number;
@@ -264,6 +277,8 @@ function createSchoolBuilding(opts: {
   mats: CampusMaterials;
   stairTowers?: boolean;
   emblemFront?: boolean;
+  showcase?: boolean;
+  rightEndSplit?: boolean;
 }): THREE.Group {
   const g = new THREE.Group();
   const { width, depth, floors, floorHeight, wallMat, trimMat, roofMat, roofType, mats } = opts;
@@ -274,10 +289,66 @@ function createSchoolBuilding(opts: {
   plinth.position.y = 0.25;
   g.add(plinth);
 
-  // Main body
-  const body = new THREE.Mesh(new THREE.BoxGeometry(width, totalH, depth), wallMat);
-  body.position.y = 0.5 + totalH / 2;
-  g.add(body);
+  if (opts.showcase) {
+    // Hollow clear-glass architectural shell so every interior room is clearly visible
+    for (const sideX of [-width / 2 + 0.12, width / 2 - 0.12]) {
+      const endWall = new THREE.Mesh(new THREE.BoxGeometry(0.24, totalH, depth), wallMat);
+      endWall.position.set(sideX, 0.5 + totalH / 2, 0);
+      g.add(endWall);
+    }
+
+    for (let f = 0; f < floors; f++) {
+      const fy = 0.5 + f * floorHeight;
+
+      // Floor slab (for Building 2 rightEndSplit, shorten main slabs so right 7.6m Art/Dance/Music stack sits cleanly)
+      const slabW = opts.rightEndSplit ? width - 7.8 : width - 0.2;
+      const slabX = opts.rightEndSplit ? -3.9 : 0;
+      const floorSlab = new THREE.Mesh(new THREE.BoxGeometry(slabW, 0.24, depth - 0.12), mats.wallConcrete);
+      floorSlab.position.set(slabX, fy + 0.12, 0);
+      g.add(floorSlab);
+
+      // Floor ceiling LED light strip illuminating interiors
+      const intLamp = new THREE.Mesh(new THREE.BoxGeometry(width * 0.72, 0.08, 0.22), mats.buildingLightMat);
+      intLamp.position.set(0, fy + floorHeight - 0.28, 0);
+      intLamp.userData.noShadow = true;
+      g.add(intLamp);
+
+      // Front low dado + clear showcase glass
+      const frontDado = new THREE.Mesh(new THREE.BoxGeometry(width - 0.2, 0.52, 0.16), wallMat);
+      frontDado.position.set(0, fy + 0.3, depth / 2 - 0.06);
+      g.add(frontDado);
+
+      const frontGlassH = floorHeight - 0.84;
+      const frontGlass = new THREE.Mesh(
+        new THREE.BoxGeometry(width - 0.24, frontGlassH, 0.08),
+        mats.clearGalleryGlass
+      );
+      frontGlass.position.set(0, fy + 0.56 + frontGlassH / 2, depth / 2 - 0.06);
+      frontGlass.renderOrder = 2;
+      frontGlass.userData.noShadow = true;
+      g.add(frontGlass);
+
+      // Rear dado + clear glass
+      const rearDado = new THREE.Mesh(new THREE.BoxGeometry(width - 0.2, floorHeight * 0.38, 0.16), wallMat);
+      rearDado.position.set(0, fy + floorHeight * 0.2, -depth / 2 + 0.06);
+      g.add(rearDado);
+
+      const rearGlassH = floorHeight * 0.52;
+      const rearGlass = new THREE.Mesh(
+        new THREE.BoxGeometry(width - 0.24, rearGlassH, 0.08),
+        mats.clearGalleryGlass
+      );
+      rearGlass.position.set(0, fy + floorHeight * 0.66, -depth / 2 + 0.06);
+      rearGlass.renderOrder = 2;
+      rearGlass.userData.noShadow = true;
+      g.add(rearGlass);
+    }
+  } else {
+    // Standard solid body
+    const body = new THREE.Mesh(new THREE.BoxGeometry(width, totalH, depth), wallMat);
+    body.position.y = 0.5 + totalH / 2;
+    g.add(body);
+  }
 
   // Floor balcony slabs & window bands
   for (let f = 0; f < floors; f++) {
@@ -290,16 +361,18 @@ function createSchoolBuilding(opts: {
     ledge.position.y = fy + floorHeight - 0.15;
     g.add(ledge);
 
-    // Front & back window ribbons
-    const winW = width * 0.88;
-    const winGeo = new THREE.BoxGeometry(winW, floorHeight * 0.44, 0.18);
-    const winF = new THREE.Mesh(winGeo, mats.windowGlass);
-    winF.position.set(0, fy + floorHeight * 0.56, depth / 2 + 0.04);
-    g.add(winF);
+    if (!opts.showcase) {
+      // Front & back window ribbons
+      const winW = width * 0.88;
+      const winGeo = new THREE.BoxGeometry(winW, floorHeight * 0.44, 0.18);
+      const winF = new THREE.Mesh(winGeo, mats.windowGlass);
+      winF.position.set(0, fy + floorHeight * 0.56, depth / 2 + 0.04);
+      g.add(winF);
 
-    const winB = new THREE.Mesh(winGeo, mats.windowGlass);
-    winB.position.set(0, fy + floorHeight * 0.56, -depth / 2 - 0.04);
-    g.add(winB);
+      const winB = new THREE.Mesh(winGeo, mats.windowGlass);
+      winB.position.set(0, fy + floorHeight * 0.56, -depth / 2 - 0.04);
+      g.add(winB);
+    }
 
     // Balcony railing bar
     const rail = new THREE.Mesh(
@@ -1024,6 +1097,7 @@ export function buildNangrongCampus(
     workers: [],
     cheerSpecs: [],
     thaiMusicians: [],
+    indoorActors: [],
     nightLights: [],
     nightGlowMeshes: [],
     clickableGroups: [],
@@ -1921,7 +1995,7 @@ export function buildNangrongCampus(
     scene.add(g);
   }
 
-  // 3.3 อาคารเรียน 1 (3 ชั้น หลังคากระเบื้อง)
+  // 3.3 อาคารเรียน 1 (3 ชั้น หลังคากระเบื้อง + ภายในครบทั้ง 3 ชั้น)
   {
     const b1 = createSchoolBuilding({
       width: 34,
@@ -1935,14 +2009,16 @@ export function buildNangrongCampus(
       mats,
       stairTowers: true,
       emblemFront: true,
+      showcase: true,
     });
+    buildBuilding1Interior(b1, mats, handles);
     b1.position.set(-6, 0, 1);
     enableShadows(b1);
     tagClickable(b1, 'building-1', handles);
     scene.add(b1);
   }
 
-  // 3.4 อาคารเรียน 2 (อาคารไม้ 2 ชั้น)
+  // 3.4 อาคารเรียน 2 (อาคารไม้ 2 ชั้น + ห้องนาฏศิลป์ + ห้องศิลปะใต้ห้องนาฏศิลป์ + ห้องดนตรีไทย 1)
   {
     const b2 = createSchoolBuilding({
       width: 34,
@@ -1954,7 +2030,10 @@ export function buildNangrongCampus(
       roofMat: mats.roofDarkGrey,
       roofType: 'gable',
       mats,
+      showcase: true,
+      rightEndSplit: true,
     });
+    buildBuilding2Interior(b2, mats, handles);
     b2.position.set(-6, 0, -14);
     enableShadows(b2);
     tagClickable(b2, 'building-2', handles);
@@ -1969,35 +2048,40 @@ export function buildNangrongCampus(
     courtyard.position.set(-10.0, 0.07, -0.6);
     g.add(courtyard);
 
-    // คาเฟ่กั๋นเอ๋ง (จัดวางไว้มุมขวาของลานคาเฟ่ ชิดขอบขวาในเขตลาน ไม่ทับซ้อนถนน x=14)
+    // คาเฟ่กั๋นเอ๋ง (กรุกระจกใสเห็นภายใน: โต๊ะนั่ง เคาน์เตอร์กาแฟ แอร์ ทีวี)
     const cafeDeck = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.36, 11.2), mats.wallWoodDark);
     cafeDeck.position.set(-1.0, 0.18, 0.4);
     g.add(cafeDeck);
 
-    // Main matte-black wing
-    const cafeMain = new THREE.Mesh(new THREE.BoxGeometry(9.6, 3.6, 5.2), mats.wallMatteBlack);
-    cafeMain.position.set(-1.0, 2.15, -1.6);
-    g.add(cafeMain);
+    // Main matte-black corner columns + back dado wall so interior coffee bar, tables, AC & TV are clearly visible
+    for (const [cx, cz] of [[-5.7, -4.1], [-1.0, -4.1], [3.7, -4.1], [-5.7, 0.9], [3.7, 0.9], [-1.0, 5.6], [3.7, 5.6]]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.6, 0.24), mats.wallMatteBlack);
+      col.position.set(cx, 2.15, cz);
+      g.add(col);
+    }
+    const cafeBackDado = new THREE.Mesh(new THREE.BoxGeometry(9.6, 1.1, 0.22), mats.wallMatteBlack);
+    cafeBackDado.position.set(-1.0, 0.9, -4.1);
+    const cafeBackUpper = new THREE.Mesh(new THREE.BoxGeometry(9.6, 2.4, 0.18), mats.wallMatteBlack);
+    cafeBackUpper.position.set(-1.0, 2.65, -4.1);
+    g.add(cafeBackDado, cafeBackUpper);
+
     const cafeMainRoof = createGableRoof(6.4, 2.2, 10.8, mats.roofMatteBlack);
     cafeMainRoof.rotation.y = Math.PI / 2;
     cafeMainRoof.position.set(-1.0, 3.95, -1.6);
     g.add(cafeMainRoof);
 
-    // Front-right L-wing
-    const cafeWing = new THREE.Mesh(new THREE.BoxGeometry(4.8, 3.4, 5.8), mats.wallMatteBlack);
-    cafeWing.position.set(1.4, 2.05, 2.8);
-    g.add(cafeWing);
     const cafeWingRoof = createGableRoof(5.8, 2.0, 6.6, mats.roofMatteBlack);
     cafeWingRoof.position.set(1.4, 3.75, 2.8);
     g.add(cafeWingRoof);
 
-    // Extensive modern glass walls around Cafe Gun-Eng (เพิ่มกระจกคาเฟ่ให้มากขึ้น)
+    // Extensive clear panoramic glass walls around Cafe Gun-Eng revealing interior counter, tables, AC & TV
     const addCafeGlass = (gx: number, gy: number, gz: number, gw: number, gh: number, gd: number) => {
-      const glass = new THREE.Mesh(new THREE.BoxGeometry(gw, gh, gd), mats.windowGlass);
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(gw, gh, gd), mats.clearGalleryGlass);
       glass.position.set(gx, gy, gz);
+      glass.renderOrder = 2;
+      glass.userData.noShadow = true;
       g.add(glass);
 
-      // Sleek aluminum mullions along the wider span
       const alongX = gw > gd;
       const span = alongX ? gw : gd;
       const count = Math.max(2, Math.floor(span / 1.4));
@@ -2005,23 +2089,25 @@ export function buildNangrongCampus(
         const offset = -span / 2 + (span / count) * m;
         const bar = new THREE.Mesh(
           new THREE.BoxGeometry(alongX ? 0.08 : gw + 0.04, gh + 0.06, alongX ? gd + 0.04 : 0.08),
-          mats.steelSilver
+          mats.wallMatteBlack
         );
         bar.position.set(alongX ? gx + offset : gx, gy, alongX ? gz : gz + offset);
         g.add(bar);
       }
     };
 
-    // Main wing glass: front facing tent/courtyard, left facing waterfall, back & right walls
-    addCafeGlass(-3.4, 2.05, 1.04, 4.2, 2.55, 0.16);
-    addCafeGlass(-5.84, 2.05, -1.6, 0.16, 2.55, 4.2);
-    addCafeGlass(-1.0, 2.05, -4.24, 8.4, 2.45, 0.16);
-    addCafeGlass(3.84, 2.05, -1.6, 0.16, 2.45, 4.0);
+    // Main wing glass: front facing tent/courtyard, left facing waterfall, right wall
+    addCafeGlass(-3.4, 2.05, 1.04, 4.2, 2.75, 0.12);
+    addCafeGlass(-5.84, 2.05, -1.6, 0.12, 2.75, 4.6);
+    addCafeGlass(3.84, 2.05, -1.6, 0.12, 2.75, 4.6);
 
     // Front-right L-wing glass: left facing tent/patio, front & right walls
-    addCafeGlass(-1.04, 1.98, 3.3, 0.16, 2.55, 4.3);
-    addCafeGlass(1.4, 1.98, 5.74, 3.9, 2.55, 0.16);
-    addCafeGlass(3.84, 1.98, 2.9, 0.16, 2.45, 4.7);
+    addCafeGlass(-1.04, 1.98, 3.3, 0.12, 2.75, 4.5);
+    addCafeGlass(1.4, 1.98, 5.74, 4.3, 2.75, 0.12);
+    addCafeGlass(3.84, 1.98, 2.9, 0.12, 2.75, 4.8);
+
+    // Interior Cafe Gun-Eng details: seating tables, coffee bar counter, AC units, TVs
+    buildCafeGunEngInterior(g, mats, handles);
 
     // Cute white outdoor tent awning in front of Cafe Gun-Eng (from photo)
     const tentTop = new THREE.Mesh(new THREE.ConeGeometry(2.3, 1.1, 4), mats.wallWhite);
@@ -2205,7 +2291,7 @@ export function buildNangrongCampus(
     scene.add(g);
   }
 
-  // 3.6 อาคาร 3 (สังคมศึกษา 3 ชั้น สีฟ้าอ่อน — ถอยหลังตรงแนวเดียวกับอาคารแนะแนว z=-55)
+  // 3.6 อาคาร 3 (สังคมศึกษา 3 ชั้น สีฟ้าอ่อน — ชั้น 1 หมวดสังคม/ธรรมะ/โบราณสถาน, ชั้น 2-3 ห้องเรียน 5 ห้อง)
   {
     const b3 = createSchoolBuilding({
       width: 32,
@@ -2218,14 +2304,16 @@ export function buildNangrongCampus(
       roofType: 'gable',
       mats,
       stairTowers: true,
+      showcase: true,
     });
+    buildBuilding3Interior(b3, mats, handles);
     b3.position.set(-4, 0, -55);
     enableShadows(b3);
     tagClickable(b3, 'building-3', handles);
     scene.add(b3);
   }
 
-  // 3.7 อาคาร 4 (ตึกคอมพิวเตอร์ 3 ชั้น สีฟ้าอ่อน — ถอยมาตรงแนวเดียวกับบ้านพักครูจีน)
+  // 3.7 อาคาร 4 (ตึกคอมพิวเตอร์ 3 ชั้น สีฟ้าอ่อน — ชั้น 1 คณิตฯ+5ห้อง, ชั้น 2 หมวดคอม+7ห้องคอม, ชั้น 3 5ห้อง)
   {
     const b4 = createSchoolBuilding({
       width: 32,
@@ -2237,7 +2325,9 @@ export function buildNangrongCampus(
       roofMat: mats.roofDarkGrey,
       roofType: 'gable',
       mats,
+      showcase: true,
     });
+    buildBuilding4Interior(b4, mats, handles);
     b4.position.set(-4, 0, -84.5);
     enableShadows(b4);
     tagClickable(b4, 'building-4', handles);
@@ -2776,7 +2866,7 @@ export function buildNangrongCampus(
     scene.add(g);
   }
 
-  // 4.3 อาคาร 5 (7 ชั้น สีอิฐเข้ม — ขยับมาด้านหน้าอีกหน่อย + ไฟสว่างทุกชั้น)
+  // 4.3 อาคาร 5 (7 ชั้น สีอิฐเข้ม — ชั้น 1 ประชุม, ชั้น 2 แลปวิทย์+ดาราศาสตร์, ชั้น 3 หมวดวิทย์+4ห้อง, ชั้น 4-7 ห้องละ 5 ห้อง)
   {
     const g = new THREE.Group();
     const b5 = createSchoolBuilding({
@@ -2790,7 +2880,9 @@ export function buildNangrongCampus(
       roofType: 'flat',
       mats,
       stairTowers: false,
+      showcase: true,
     });
+    buildBuilding5Interior(b5, mats, handles);
     g.add(b5);
 
     // Tall stairwell / elevator shaft on right side
@@ -2845,7 +2937,7 @@ export function buildNangrongCampus(
     scene.add(g);
   }
 
-  // 4.4 ห้องสภา, ธนาคารโรงเรียน, ศูนย์บริสโตน (1 ชั้นเรียงกันด้านหลังอาคาร 5 ติดถนนคอนกรีต)
+  // 4.4 ห้องสภา, ธนาคารโรงเรียน (ป้ายชมพู+เคาน์เตอร์ฝากถอน), ศูนย์บริสโตน (วิทย์+ทดลอง+อนาโตมี่)
   const buildOneStoryUnit = (
     id: string,
     x: number,
@@ -2853,15 +2945,37 @@ export function buildNangrongCampus(
     w: number,
     d: number,
     wallMat: THREE.Material,
-    roofMat: THREE.Material
+    roofMat: THREE.Material,
+    showcase = false
   ) => {
     const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(w, 3.2, d), wallMat);
-    body.position.y = 1.6;
-    g.add(body);
-    const win = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, 1.2, d + 0.16), mats.windowGlass);
-    win.position.y = 1.85;
-    g.add(win);
+    if (showcase) {
+      const floorSlab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.22, d), mats.plazaTile);
+      floorSlab.position.y = 0.11;
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(w, 3.2, 0.22), wallMat);
+      backWall.position.set(0, 1.6, -d / 2 + 0.11);
+      const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.2, d), wallMat);
+      sideL.position.set(-w / 2 + 0.11, 1.6, 0);
+      const sideR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.2, d), wallMat);
+      sideR.position.set(w / 2 - 0.11, 1.6, 0);
+      const frontDado = new THREE.Mesh(new THREE.BoxGeometry(w - 0.2, 0.62, 0.18), wallMat);
+      frontDado.position.set(0, 0.42, d / 2 - 0.08);
+      const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.3, 2.35, 0.08), mats.clearGalleryGlass);
+      frontGlass.position.set(0, 1.9, d / 2 - 0.08);
+      frontGlass.renderOrder = 2;
+      frontGlass.userData.noShadow = true;
+      const intLight = new THREE.Mesh(new THREE.BoxGeometry(w * 0.65, 0.09, 0.22), mats.buildingLightMat);
+      intLight.position.set(0, 3.05, 0);
+      intLight.userData.noShadow = true;
+      g.add(floorSlab, backWall, sideL, sideR, frontDado, frontGlass, intLight);
+    } else {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, 3.2, d), wallMat);
+      body.position.y = 1.6;
+      g.add(body);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, 1.2, d + 0.16), mats.windowGlass);
+      win.position.y = 1.85;
+      g.add(win);
+    }
 
     // Front & back corridor eave LED tubes
     const tubeF = new THREE.Mesh(new THREE.BoxGeometry(w * 0.56, 0.09, 0.18), mats.buildingLightMat);
@@ -2886,8 +3000,17 @@ export function buildNangrongCampus(
   };
 
   buildOneStoryUnit('council-room', -48.5, -40, 7.5, 6.2, mats.wallCream, mats.roofMaroon);
-  buildOneStoryUnit('school-bank', -39, -40, 7.5, 6.2, mats.wallPeachBrick, mats.roofOrangeTile);
-  buildOneStoryUnit('bridgestone', -29.5, -40, 7.5, 6.2, mats.wallWhite, mats.roofLightBlueAwning);
+  {
+    const bank = buildOneStoryUnit('school-bank', -39, -40, 7.5, 6.2, mats.wallWhite, mats.pinkBankMat, true);
+    const bankSign = new THREE.Mesh(new THREE.BoxGeometry(6.6, 1.35, 0.22), mats.schoolBankSignMat);
+    bankSign.position.set(0, 3.75, 3.25);
+    bank.add(bankSign);
+    buildSchoolBankInterior(bank, mats, handles);
+  }
+  {
+    const bs = buildOneStoryUnit('bridgestone', -29.5, -40, 7.5, 6.2, mats.wallWhite, mats.roofLightBlueAwning, true);
+    buildBridgestoneInterior(bs, mats);
+  }
 
   // 4.5 ห้องพยาบาล & ห้องแนะแนว (ข้างกันติดถนนคอนกรีต)
   {
@@ -3722,7 +3845,7 @@ export function buildNangrongCampus(
     scene.add(g);
   }
 
-  // 5.5 อาคาร 6 (4 ชั้น อิฐอ่อน กระเบื้องสีอิฐเข้ม)
+  // 5.5 อาคาร 6 (4 ชั้น อิฐอ่อน กระเบื้องสีอิฐเข้ม — ชั้น 1 หมวดภาษาตปท/ทางขึ้น/ประกันคุณภาพ/3ห้องเรียนพิเศษแอร์2ตัว/ทางขึ้น/ดุริยางคศิลป์)
   {
     const b6 = createSchoolBuilding({
       width: 28,
@@ -3734,7 +3857,9 @@ export function buildNangrongCampus(
       roofMat: mats.roofMaroon,
       roofType: 'hipped',
       mats,
+      showcase: true,
     });
+    buildBuilding6Interior(b6, mats, handles);
     b6.position.set(36, 0, -44);
     enableShadows(b6);
     tagClickable(b6, 'building-6', handles);

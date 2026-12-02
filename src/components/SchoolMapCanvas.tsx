@@ -818,6 +818,39 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         }
       }
 
+      // Indoor Building Actors (Dance studio, Art kids, Teachers, Office staff, Computer students)
+      for (let i = 0; i < animHandles.indoorActors.length; i++) {
+        const actor = animHandles.indoorActors[i];
+        const t = elapsed * 4.5 + actor.phase;
+        if (actor.mode === 'dance') {
+          const wave = Math.sin(t * 0.72);
+          actor.torso.rotation.z = wave * 0.14;
+          actor.torso.rotation.y = Math.cos(t * 0.45) * 0.16;
+          actor.armL.rotation.set(-1.35 + wave * 0.38, 0, 0.45 + wave * 0.28);
+          actor.armR.rotation.set(-1.35 - wave * 0.38, 0, -0.45 + wave * 0.28);
+        } else if (actor.mode === 'paint') {
+          const stroke = Math.sin(t * 1.15);
+          actor.armR.rotation.set(-0.95 + stroke * 0.35, 0, -0.15 + Math.cos(t * 0.7) * 0.2);
+          actor.armL.rotation.set(-0.35, 0, 0.15);
+          actor.torso.rotation.x = 0.08 + Math.abs(stroke) * 0.04;
+        } else if (actor.mode === 'teach') {
+          const gest = Math.sin(t * 0.8);
+          actor.armR.rotation.set(-1.05 + gest * 0.45, 0, -0.22);
+          actor.armL.rotation.set(-0.4, 0, 0.12);
+          actor.torso.rotation.y = gest * 0.22;
+        } else if (actor.mode === 'type') {
+          const tap = Math.sin(t * 2.2);
+          actor.armL.rotation.set(-0.72 + tap * 0.16, 0, 0.08);
+          actor.armR.rotation.set(-0.72 - tap * 0.16, 0, -0.08);
+          actor.torso.rotation.x = 0.08;
+        } else {
+          const work = Math.sin(t * 0.9);
+          actor.armL.rotation.set(-0.62 + work * 0.14, 0, 0.1);
+          actor.armR.rotation.set(-0.62 - work * 0.14, 0, -0.1);
+          actor.torso.rotation.x = 0.06;
+        }
+      }
+
       controls.update();
       updateLabels();
       renderer.render(scene, camera);

@@ -81,6 +81,15 @@ export interface CampusMaterials {
   parentAssocSignMat: THREE.MeshStandardMaterial;
   tableTennisSignMat: THREE.MeshStandardMaterial;
   thaiMusicSignMat: THREE.MeshStandardMaterial;
+  schoolBankSignMat: THREE.MeshStandardMaterial;
+  astronomyWallMat: THREE.MeshStandardMaterial;
+  dharmaWallMat: THREE.MeshStandardMaterial;
+  ancientSiteWallMat: THREE.MeshStandardMaterial;
+  cafeMenuTvMat: THREE.MeshStandardMaterial;
+  pcMonitorMat: THREE.MeshStandardMaterial;
+  chalkboardMat: THREE.MeshStandardMaterial;
+  mirrorGlassMat: THREE.MeshStandardMaterial;
+  pinkBankMat: THREE.MeshStandardMaterial;
   clearGalleryGlass: THREE.MeshStandardMaterial;
   lampGlowMat: THREE.MeshStandardMaterial;
   buildingLightMat: THREE.MeshStandardMaterial;
@@ -558,6 +567,196 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
         ctx.fillStyle = '#fbbf24';
         ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
         ctx.fillText('GUN-ENG CAFE', w / 2, 132);
+      },
+      maxAniso
+    )
+  );
+
+  // School Bank pink sign ("ธนาคารโรงเรียนนางรอง")
+  const schoolBankSignTex = regTex(
+    makeCanvasTexture(
+      512,
+      144,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#ec4899';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#fbcfe8';
+        ctx.lineWidth = 7;
+        ctx.strokeRect(6, 6, w - 12, h - 12);
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 42px "Noto Sans Thai", sans-serif';
+        ctx.fillText('ธนาคารโรงเรียนนางรอง', w / 2, 74);
+        ctx.fillStyle = '#fef08a';
+        ctx.font = '600 19px "Noto Sans Thai", sans-serif';
+        ctx.fillText('บริการ ฝาก - ถอน เงินออมนักเรียน', w / 2, 114);
+      },
+      maxAniso
+    )
+  );
+
+  // Astronomy Room starry cosmos mural
+  const astronomyWallTex = regTex(
+    makeCanvasTexture(
+      512,
+      256,
+      (ctx, w, h) => {
+        const grad = ctx.createLinearGradient(0, 0, w, h);
+        grad.addColorStop(0, '#090d24');
+        grad.addColorStop(0.55, '#1e1b4b');
+        grad.addColorStop(1, '#0f172a');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+        // Stars
+        for (let i = 0; i < 90; i++) {
+          const sx = ((i * 97) % 490) + 11;
+          const sy = ((i * 53) % 234) + 11;
+          ctx.fillStyle = i % 5 === 0 ? '#fde047' : '#e0f2fe';
+          ctx.beginPath();
+          ctx.arc(sx, sy, i % 7 === 0 ? 2.4 : 1.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Milky way nebula glow & Saturn ring
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+        ctx.beginPath();
+        ctx.ellipse(w * 0.35, h * 0.48, 120, 48, -0.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(w * 0.72, h * 0.44, 28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fde68a';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(w * 0.72, h * 0.44, 52, 14, -0.28, 0, Math.PI * 2);
+        ctx.stroke();
+      },
+      maxAniso
+    )
+  );
+
+  // Dharma Room golden lotus & Dhamma wheel mural
+  const dharmaWallTex = regTex(
+    makeCanvasTexture(
+      256,
+      192,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#fef3c7';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#b45309';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(8, 8, w - 16, h - 16);
+        // Dhamma wheel
+        ctx.strokeStyle = '#d97706';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(w / 2, h / 2 - 6, 44, 0, Math.PI * 2);
+        ctx.stroke();
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(w / 2, h / 2 - 6);
+          ctx.lineTo(w / 2 + Math.cos(a) * 44, h / 2 - 6 + Math.sin(a) * 44);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#92400e';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 22px "Noto Sans Thai", sans-serif';
+        ctx.fillText('ห้องธรรมะ', w / 2, h - 16);
+      },
+      maxAniso
+    )
+  );
+
+  // Ancient Heritage / Archaeology Room mural
+  const ancientSiteWallTex = regTex(
+    makeCanvasTexture(
+      256,
+      192,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#f5e6d3';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#9a3412';
+        ctx.lineWidth = 5;
+        ctx.strokeRect(8, 8, w - 16, h - 16);
+        // Prasat silhouette
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(w / 2 - 36, h / 2 - 6, 72, 48);
+        ctx.beginPath();
+        ctx.moveTo(w / 2 - 26, h / 2 - 6);
+        ctx.lineTo(w / 2, h / 2 - 52);
+        ctx.lineTo(w / 2 + 26, h / 2 - 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#7c2d12';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 22px "Noto Sans Thai", sans-serif';
+        ctx.fillText('ห้องโบราณสถาน', w / 2, h - 16);
+      },
+      maxAniso
+    )
+  );
+
+  // Cafe Menu / TV Screen
+  const cafeMenuTvTex = regTex(
+    makeCanvasTexture(
+      256,
+      160,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(6, 6, w - 12, h - 12);
+        ctx.fillStyle = '#fde68a';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 24px "Noto Sans Thai", sans-serif';
+        ctx.fillText('GANAENG CAFÉ', w / 2, 48);
+        ctx.fillStyle = '#f59e0b';
+        ctx.font = '600 18px "Noto Sans Thai", sans-serif';
+        ctx.fillText('ESPRESSO · LATTE · MATCHA', w / 2, 92);
+        ctx.fillStyle = '#e5e7eb';
+        ctx.fillText('45.- / 50.- / 55.-', w / 2, 128);
+      },
+      maxAniso
+    )
+  );
+
+  // Classroom PC screen
+  const pcMonitorTex = regTex(
+    makeCanvasTexture(
+      128,
+      96,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#0284c7';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#e0f2fe';
+        ctx.fillRect(10, 10, w - 20, h - 26);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(16, 18, 42, 14);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(16, 38, 72, 6);
+        ctx.fillRect(16, 50, 56, 6);
+      },
+      maxAniso
+    )
+  );
+
+  // Classroom Green Chalkboard / Whiteboard
+  const chalkboardTex = regTex(
+    makeCanvasTexture(
+      256,
+      128,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#14532d';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#92400e';
+        ctx.lineWidth = 8;
+        ctx.strokeRect(4, 4, w - 8, h - 8);
+        ctx.fillStyle = 'rgba(255,255,255,0.72)';
+        ctx.fillRect(26, 28, 92, 6);
+        ctx.fillRect(26, 48, 148, 5);
+        ctx.fillRect(26, 68, 112, 5);
       },
       maxAniso
     )
@@ -1207,6 +1406,45 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
     parentAssocSignMat: std({ map: parentAssocSignTex, roughness: 0.42, metalness: 0.12 }),
     tableTennisSignMat: std({ map: tableTennisSignTex, roughness: 0.4, metalness: 0.12 }),
     thaiMusicSignMat: std({ map: thaiMusicSignTex, roughness: 0.45, metalness: 0.15 }),
+    schoolBankSignMat: std({ map: schoolBankSignTex, roughness: 0.42, metalness: 0.08 }),
+    astronomyWallMat: regMat(
+      new THREE.MeshStandardMaterial({
+        map: astronomyWallTex,
+        emissive: 0x1e1b4b,
+        emissiveMap: astronomyWallTex,
+        emissiveIntensity: 0.45,
+        roughness: 0.4,
+      })
+    ),
+    dharmaWallMat: std({ map: dharmaWallTex, roughness: 0.5 }),
+    ancientSiteWallMat: std({ map: ancientSiteWallTex, roughness: 0.55 }),
+    cafeMenuTvMat: regMat(
+      new THREE.MeshStandardMaterial({
+        map: cafeMenuTvTex,
+        emissive: 0xd97706,
+        emissiveMap: cafeMenuTvTex,
+        emissiveIntensity: 0.45,
+        roughness: 0.25,
+      })
+    ),
+    pcMonitorMat: regMat(
+      new THREE.MeshStandardMaterial({
+        map: pcMonitorTex,
+        emissive: 0x38bdf8,
+        emissiveMap: pcMonitorTex,
+        emissiveIntensity: 0.45,
+        roughness: 0.25,
+      })
+    ),
+    chalkboardMat: std({ map: chalkboardTex, roughness: 0.72 }),
+    mirrorGlassMat: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        roughness: 0.06,
+        metalness: 0.92,
+      })
+    ),
+    pinkBankMat: std({ color: 0xec4899, roughness: 0.45, metalness: 0.05 }),
     clearGalleryGlass: regMat(
       new THREE.MeshStandardMaterial({
         color: 0xbae6fd,
