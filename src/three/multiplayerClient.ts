@@ -10,6 +10,7 @@ import {
 export interface MultiplayerCallbacks {
   onInit?: (msg: Extract<ServerToClientMessage, { type: 'init' }>) => void;
   onPlayerJoined?: (player: NetPlayerState, onlineCount: number) => void;
+  onPlayerProfile?: (id: string, name: string, colorHex: number) => void;
   onPlayerState?: (player: NetPlayerState) => void;
   onPlayerLeft?: (id: string, onlineCount: number) => void;
   onVehicleUpdate?: (vehicle: NetVehicleState, hijackedBy?: string) => void;
@@ -27,8 +28,11 @@ export class MultiplayerClient {
   private reconnectTimer: number | null = null;
 
   private selfId: string | null = null;
+  private defaultName = 'ผู้เล่น';
+  private defaultColor = 0x1d4ed8;
   private selfName = 'ผู้เล่น';
   private selfColor = 0x1d4ed8;
+  private preferredProfile: { name: string; colorHex: number } | null = null;
   private onlineCount = 1;
 
   private lastPlayerSentAt = 0;
@@ -58,6 +62,29 @@ export class MultiplayerClient {
     return this.onlineCount;
   }
 
+  public setProfile(profile: { name: string; colorHex: number } | null) {
+    this.preferredProfile = profile;
+    if (profile) {
+      this.selfName = profile.name;
+      this.selfColor = profile.colorHex;
+      this.send({
+        type: 'player:profile',
+        name: profile.name,
+        colorHex: profile.colorHex,
+      });
+    } else {
+      this.selfName = this.defaultName;
+      this.selfColor = this.defaultColor;
+      if (this.selfId) {
+        this.send({
+          type: 'player:profile',
+          name: this.defaultName,
+          colorHex: this.defaultColor,
+        });
+      }
+    }
+  }
+
   private connect() {
     if (this.disposed || typeof window === 'undefined') return;
 
@@ -84,12 +111,21 @@ export class MultiplayerClient {
         switch (msg.type) {
           case 'init':
             this.selfId = msg.selfId;
-            this.selfName = msg.selfName;
-            this.selfColor = msg.selfColor;
+            this.defaultName = msg.selfName;
+            this.defaultColor = msg.selfColor;
+            this.selfName = this.preferredProfile?.name ?? msg.selfName;
+            this.selfColor = this.preferredProfile?.colorHex ?? msg.selfColor;
             this.onlineCount = msg.onlineCount;
             this.lastSentWalkMode = null;
             this.lastSentGoldenAura = null;
             this.lastSentVehicleKey = null;
+            if (this.preferredProfile) {
+              this.send({
+                type: 'player:profile',
+                name: this.preferredProfile.name,
+                colorHex: this.preferredProfile.colorHex,
+              });
+            }
             this.callbacks.onOnlineCountChange?.(msg.onlineCount);
             this.callbacks.onInit?.(msg);
             break;
@@ -97,6 +133,13 @@ export class MultiplayerClient {
             this.onlineCount = msg.onlineCount;
             this.callbacks.onOnlineCountChange?.(msg.onlineCount);
             this.callbacks.onPlayerJoined?.(msg.player, msg.onlineCount);
+            break;
+          case 'player:profile':
+            if (msg.id === this.selfId) {
+              this.selfName = msg.name;
+              this.selfColor = msg.colorHex;
+            }
+            this.callbacks.onPlayerProfile?.(msg.id, msg.name, msg.colorHex);
             break;
           case 'player:state':
             this.callbacks.onPlayerState?.(msg.player);

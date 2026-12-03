@@ -35,6 +35,19 @@ function boolOr(v: unknown, fallback = false): boolean {
   return typeof v === 'boolean' ? v : fallback;
 }
 
+function sanitizeProfileName(v: unknown, fallback: string): string {
+  if (typeof v !== 'string') return fallback;
+  const cleaned = v.replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return fallback;
+  return cleaned.slice(0, 32);
+}
+
+function sanitizeAccentColor(v: unknown, fallback: number): number {
+  return typeof v === 'number' && Number.isInteger(v) && PLAYER_ACCENT_PALETTE.includes(v)
+    ? v
+    : fallback;
+}
+
 async function startServer() {
   const app = express();
   const server = http.createServer(app);
@@ -173,6 +186,23 @@ async function startServer() {
 
       const cur = players.get(playerId);
       if (!cur) return;
+
+      if (msg.type === 'player:profile') {
+        const nextName = sanitizeProfileName(msg.name, cur.name);
+        const nextColor = sanitizeAccentColor(msg.colorHex, cur.colorHex);
+        if (nextName !== cur.name || nextColor !== cur.colorHex) {
+          cur.name = nextName;
+          cur.colorHex = nextColor;
+          players.set(playerId, cur);
+          broadcast({
+            type: 'player:profile',
+            id: playerId,
+            name: cur.name,
+            colorHex: cur.colorHex,
+          });
+        }
+        return;
+      }
 
       if (msg.type === 'player:update' && msg.state && typeof msg.state === 'object') {
         const st = msg.state;

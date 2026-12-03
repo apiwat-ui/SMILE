@@ -53,6 +53,11 @@ export interface NetBallState {
 
 export type ClientToServerMessage =
   | {
+      type: 'player:profile';
+      name: string;
+      colorHex: number;
+    }
+  | {
       type: 'player:update';
       state: Omit<NetPlayerState, 'id' | 'name' | 'colorHex'>;
     }
@@ -113,6 +118,12 @@ export type ServerToClientMessage =
       type: 'player:joined';
       player: NetPlayerState;
       onlineCount: number;
+    }
+  | {
+      type: 'player:profile';
+      id: string;
+      name: string;
+      colorHex: number;
     }
   | {
       type: 'player:state';

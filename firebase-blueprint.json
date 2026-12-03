@@ -1,0 +1,116 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated Gmail user preferences, character customization, and last campus coordinates for Nangrong School 3D Map.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the signed-in user"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified Google account email address (strictly owner-only PII)"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Chosen display name shown in multiplayer 3D nameplate"
+        },
+        "avatarColor": {
+          "type": "integer",
+          "enum": [
+            1920728,
+            14753096,
+            366185,
+            8141549,
+            14251782,
+            561586,
+            14362487,
+            5195493
+          ],
+          "description": "Accent color hex integer from PLAYER_ACCENT_PALETTE"
+        },
+        "lightingMode": {
+          "type": "string",
+          "enum": [
+            "day",
+            "evening",
+            "night",
+            "lateNight"
+          ],
+          "description": "Saved time-of-day lighting mode"
+        },
+        "labelMode": {
+          "type": "string",
+          "enum": [
+            "hidden",
+            "priority",
+            "all"
+          ],
+          "description": "Saved 3D building label visibility setting"
+        },
+        "musicEnabled": {
+          "type": "boolean",
+          "description": "Saved campus background music enabled state"
+        },
+        "lastSpotX": {
+          "type": "number",
+          "description": "Last saved explorer world X position"
+        },
+        "lastSpotY": {
+          "type": "number",
+          "description": "Last saved explorer world Y position"
+        },
+        "lastSpotZ": {
+          "type": "number",
+          "description": "Last saved explorer world Z position"
+        },
+        "lastSpotYaw": {
+          "type": "number",
+          "description": "Last saved explorer facing yaw in radians"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial profile creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest settings update"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "avatarColor",
+        "lightingMode",
+        "labelMode",
+        "musicEnabled",
+        "lastSpotX",
+        "lastSpotY",
+        "lastSpotZ",
+        "lastSpotYaw",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Owner-only user settings, Gmail identity binding, avatar customization, and last campus coordinates."
+    }
+  }
+}

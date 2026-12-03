@@ -36,6 +36,18 @@ export interface WalkInputState {
   actionTrigger: number;
 }
 
+export interface PlayerIdentityProfile {
+  displayName: string;
+  avatarColor: number;
+}
+
+export interface PlayerCampusSpot {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
 interface SchoolMapCanvasProps {
   selectedId: string | null;
   activeZone: CampusZone;
@@ -45,6 +57,10 @@ interface SchoolMapCanvasProps {
   walkMode: boolean;
   walkInputRef: React.MutableRefObject<WalkInputState>;
   resetToken: number;
+  playerProfile?: PlayerIdentityProfile | null;
+  playerSpotRef?: React.MutableRefObject<PlayerCampusSpot>;
+  teleportSpotRequest?: { spot: PlayerCampusSpot; token: number } | null;
+  onWalkExitSpot?: (spot: PlayerCampusSpot) => void;
   onSelectLocation: (id: string | null) => void;
   onAdvanceAutoPreview: () => void;
   onStopAutoPreview: () => void;
@@ -79,6 +95,10 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
   walkMode,
   walkInputRef,
   resetToken,
+  playerProfile,
+  playerSpotRef,
+  teleportSpotRequest,
+  onWalkExitSpot,
   onSelectLocation,
   onAdvanceAutoPreview,
   onStopAutoPreview,
@@ -101,6 +121,10 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
   const autoPreviewModeRef = useRef<AutoPreviewMode>(autoPreviewMode);
   const walkModeRef = useRef<boolean>(walkMode);
   const autoDwellTimerRef = useRef<number>(0);
+  const playerProfileRef = useRef<PlayerIdentityProfile | null>(playerProfile ?? null);
+  const playerSpotOutRef = useRef<React.MutableRefObject<PlayerCampusSpot> | undefined>(playerSpotRef);
+  playerSpotOutRef.current = playerSpotRef;
+  const onWalkExitSpotRef = useRef(onWalkExitSpot);
   const onSelectRef = useRef(onSelectLocation);
   const onAdvanceAutoPreviewRef = useRef(onAdvanceAutoPreview);
   const onStopAutoPreviewRef = useRef(onStopAutoPreview);
@@ -131,8 +155,10 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     mats: CampusMaterials;
     animHandles: AnimatedSceneHandles;
     playerHandle: ExplorerCharacterHandle;
+    mpClient: MultiplayerClient;
     controls: OrbitControls;
     onWalkModeChanged: (active: boolean) => void;
+    teleportPlayerToSpot: (spot: PlayerCampusSpot) => void;
   } | null>(null);
 
   const setAllPeopleAndTrafficVisibility = (
@@ -484,6 +510,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
   }, [autoPreviewMode]);
 
   useEffect(() => {
+    onWalkExitSpotRef.current = onWalkExitSpot;
     onSelectRef.current = onSelectLocation;
     onAdvanceAutoPreviewRef.current = onAdvanceAutoPreview;
     onStopAutoPreviewRef.current = onStopAutoPreview;
@@ -493,6 +520,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     onOnlineCountRef.current = onOnlineCountChange;
     onGoldenAuraRef.current = onGoldenAuraChange;
   }, [
+    onWalkExitSpot,
     onSelectLocation,
     onAdvanceAutoPreview,
     onStopAutoPreview,
@@ -502,6 +530,25 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     onOnlineCountChange,
     onGoldenAuraChange,
   ]);
+
+  useEffect(() => {
+    playerProfileRef.current = playerProfile ?? null;
+    const rig = sceneLightingRef.current;
+    if (!rig) return;
+    rig.playerHandle.setIdentity(undefined, playerProfile?.avatarColor ?? 0x1d4ed8);
+    rig.mpClient.setProfile(
+      playerProfile
+        ? { name: playerProfile.displayName, colorHex: playerProfile.avatarColor }
+        : null
+    );
+  }, [playerProfile]);
+
+  useEffect(() => {
+    if (!teleportSpotRequest || teleportSpotRequest.token <= 0) return;
+    const rig = sceneLightingRef.current;
+    if (!rig) return;
+    rig.teleportPlayerToSpot(teleportSpotRequest.spot);
+  }, [teleportSpotRequest]);
 
   useEffect(() => {
     walkModeRef.current = walkMode;
@@ -765,6 +812,9 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         };
         remotePlayers.set(p.id, entry);
       } else {
+        if (entry.state.name !== p.name || entry.state.colorHex !== p.colorHex) {
+          entry.handle.setIdentity(p.name, p.colorHex);
+        }
         entry.state = p;
         if (snap) {
           entry.pos.set(p.x, p.y, p.z);
@@ -782,7 +832,9 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       remotePlayers.delete(id);
     };
 
-    const playerHandle = createExplorerCharacter(mats);
+    const playerHandle = createExplorerCharacter(mats, {
+      accentColor: playerProfileRef.current?.avatarColor ?? 0x1d4ed8,
+    });
     const playerPos = new THREE.Vector3(-6, 0.16, 22);
     let playerYaw = Math.PI; // Face -Z toward Flagpole & Building 1
     let velX = 0;
@@ -853,6 +905,13 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         spawnOrUpdateRemotePlayer(player, true);
         onOnlineCountRef.current?.(onlineCount);
       },
+      onPlayerProfile: (id, name, colorHex) => {
+        const entry = remotePlayers.get(id);
+        if (!entry) return;
+        entry.state.name = name;
+        entry.state.colorHex = colorHex;
+        entry.handle.setIdentity(name, colorHex);
+      },
       onPlayerState: (player) => {
         spawnOrUpdateRemotePlayer(player, false);
       },
@@ -876,6 +935,13 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         onOnlineCountRef.current?.(count);
       },
     });
+
+    if (playerProfileRef.current) {
+      mpClient.setProfile({
+        name: playerProfileRef.current.displayName,
+        colorHex: playerProfileRef.current.avatarColor,
+      });
+    }
 
     walkInteractions.setNetworkCallbacks({
       onVehicleEnter: (payload) => mpClient.sendVehicleEnter(payload),
@@ -944,6 +1010,12 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         camera.updateProjectionMatrix();
         controls.target.set(playerPos.x, playerPos.y + 1.4, playerPos.z);
         controls.update();
+        onWalkExitSpotRef.current?.({
+          x: playerPos.x,
+          y: playerPos.y,
+          z: playerPos.z,
+          yaw: playerYaw,
+        });
         mpClient.sendPlayerUpdate(
           {
             walkMode: false,
@@ -970,6 +1042,32 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         );
       }
     };
+
+    const teleportPlayerToSpot = (spot: PlayerCampusSpot) => {
+      walkInteractions.exitLocalOnlyForWalkExit();
+      playerPos.set(spot.x, spot.y, spot.z);
+      playerYaw = spot.yaw;
+      camYaw = spot.yaw;
+      velX = 0;
+      velZ = 0;
+      verticalVel = 0;
+      grounded = true;
+      airTime = 0;
+      somersaultTimer = 0;
+      walkEntrySmoothUntil = performance.now() + 500;
+      playerHandle.group.position.copy(playerPos);
+      playerHandle.group.rotation.y = playerYaw;
+      playerHandle.shadowMesh.position.set(playerPos.x, playerPos.y + 0.03, playerPos.z);
+      if (playerSpotOutRef.current) {
+        playerSpotOutRef.current.current = {
+          x: playerPos.x,
+          y: playerPos.y,
+          z: playerPos.z,
+          yaw: playerYaw,
+        };
+      }
+    };
+
     if (walkModeRef.current) {
       controls.enabled = false;
     }
@@ -985,8 +1083,10 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       mats,
       animHandles,
       playerHandle,
+      mpClient,
       controls,
       onWalkModeChanged,
+      teleportPlayerToSpot,
     };
     sceneLightingRef.current = rig;
     applyLightingMode(rig, lightingModeRef.current);
@@ -1525,6 +1625,15 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
             camera.fov = THREE.MathUtils.damp(camera.fov, desiredFov, 7, dt);
             camera.updateProjectionMatrix();
           }
+        }
+
+        if (playerSpotOutRef.current) {
+          playerSpotOutRef.current.current = {
+            x: playerPos.x,
+            y: playerPos.y,
+            z: playerPos.z,
+            yaw: playerYaw,
+          };
         }
 
         mpClient.sendPlayerUpdate({

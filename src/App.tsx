@@ -11,17 +11,35 @@ import {
   AutoPreviewMode,
   LabelMode,
   LightingMode,
+  PlayerCampusSpot,
   SchoolMapCanvas,
   WalkInputState,
 } from './components/SchoolMapCanvas';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { CAMPUS_LOCATIONS, CampusZone } from './data/campusLocations';
 import { WalkActionPrompt } from './three/walkInteractions';
 
-export default function App() {
+const DEFAULT_SPOT: PlayerCampusSpot = { x: -6, y: 0.16, z: 22, yaw: Math.PI };
+
+function AppContent({
+  lightingMode,
+  setLightingMode,
+  labelMode,
+  setLabelMode,
+  musicEnabled,
+  setMusicEnabled,
+  playerSpotRef,
+}: {
+  lightingMode: LightingMode;
+  setLightingMode: React.Dispatch<React.SetStateAction<LightingMode>>;
+  labelMode: LabelMode;
+  setLabelMode: React.Dispatch<React.SetStateAction<LabelMode>>;
+  musicEnabled: boolean;
+  setMusicEnabled: React.Dispatch<React.SetStateAction<boolean>>;
+  playerSpotRef: React.MutableRefObject<PlayerCampusSpot>;
+}) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeZone, setActiveZone] = useState<CampusZone>('all');
-  const [labelMode, setLabelMode] = useState<LabelMode>('hidden');
-  const [lightingMode, setLightingMode] = useState<LightingMode>('day');
   const [autoPreviewMode, setAutoPreviewMode] = useState<AutoPreviewMode>('orbit360');
   const [walkMode, setWalkMode] = useState<boolean>(false);
   const [walkPrompt, setWalkPrompt] = useState<WalkActionPrompt | null>(null);
@@ -29,9 +47,35 @@ export default function App() {
   const [onlineCount, setOnlineCount] = useState<number>(1);
   const [goldenAuraActive, setGoldenAuraActive] = useState<boolean>(false);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(true);
-  const [musicEnabled, setMusicEnabled] = useState<boolean>(true);
   const [resetToken, setResetToken] = useState<number>(0);
   const [webglError, setWebglError] = useState<string | null>(null);
+  const [teleportSpotRequest, setTeleportSpotRequest] = useState<{
+    spot: PlayerCampusSpot;
+    token: number;
+  } | null>(null);
+
+  const {
+    user,
+    profile,
+    authReady,
+    signingIn,
+    saving,
+    lastSavedAt,
+    authNotice,
+    clearAuthNotice,
+    signInWithGoogle,
+    signOutUser,
+    saveIdentity,
+    savePreferences,
+    saveLastSpot,
+    registerOnProfileHydrated,
+  } = useAuth();
+
+  const skipHydratedPrefsRef = useRef<{
+    lightingMode: LightingMode;
+    labelMode: LabelMode;
+    musicEnabled: boolean;
+  } | null>(null);
 
   const musicPlayerRef = useRef<CampusMusicPlayer | null>(null);
   const walkInputRef = useRef<WalkInputState>({
@@ -51,6 +95,51 @@ export default function App() {
     if (activeZone === 'all') return CAMPUS_LOCATIONS;
     return CAMPUS_LOCATIONS.filter((l) => l.zone === activeZone);
   }, [activeZone]);
+
+  // Apply persisted Gmail settings immediately when account profile hydrates
+  useEffect(() => {
+    registerOnProfileHydrated((loaded) => {
+      skipHydratedPrefsRef.current = {
+        lightingMode: loaded.lightingMode,
+        labelMode: loaded.labelMode,
+        musicEnabled: loaded.musicEnabled,
+      };
+      setLightingMode(loaded.lightingMode);
+      setLabelMode(loaded.labelMode);
+      setMusicEnabled(loaded.musicEnabled);
+
+      const savedSpot: PlayerCampusSpot = {
+        x: loaded.lastSpotX,
+        y: loaded.lastSpotY,
+        z: loaded.lastSpotZ,
+        yaw: loaded.lastSpotYaw,
+      };
+      playerSpotRef.current = savedSpot;
+      setTeleportSpotRequest((prev) => ({
+        spot: savedSpot,
+        token: (prev?.token ?? 0) + 1,
+      }));
+    });
+  }, [registerOnProfileHydrated, setLightingMode, setLabelMode, setMusicEnabled, playerSpotRef]);
+
+  // Persist changes to lighting, label visibility, and music when signed in
+  useEffect(() => {
+    if (!profile) return;
+    const skip = skipHydratedPrefsRef.current;
+    if (
+      skip &&
+      skip.lightingMode === lightingMode &&
+      skip.labelMode === labelMode &&
+      skip.musicEnabled === musicEnabled
+    ) {
+      skipHydratedPrefsRef.current = null;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void savePreferences({ lightingMode, labelMode, musicEnabled });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [profile, lightingMode, labelMode, musicEnabled, savePreferences]);
 
   // Initialize default-on ambient music player + unlock safely on first browser gesture
   useEffect(() => {
@@ -93,15 +182,19 @@ export default function App() {
     setSelectedId(id);
   }, []);
 
-  const handleChangeZone = useCallback((zone: CampusZone) => {
-    setActiveZone(zone);
-    if (autoPreviewMode === 'tour') {
-      const nextList = zone === 'all' ? CAMPUS_LOCATIONS : CAMPUS_LOCATIONS.filter((l) => l.zone === zone);
-      if (nextList.length > 0) {
-        setSelectedId(nextList[0].id);
+  const handleChangeZone = useCallback(
+    (zone: CampusZone) => {
+      setActiveZone(zone);
+      if (autoPreviewMode === 'tour') {
+        const nextList =
+          zone === 'all' ? CAMPUS_LOCATIONS : CAMPUS_LOCATIONS.filter((l) => l.zone === zone);
+        if (nextList.length > 0) {
+          setSelectedId(nextList[0].id);
+        }
       }
-    }
-  }, [autoPreviewMode]);
+    },
+    [autoPreviewMode]
+  );
 
   const handleToggleAutoTour = useCallback(() => {
     setWalkMode(false);
@@ -159,13 +252,19 @@ export default function App() {
     setAutoPreviewMode('off');
   }, []);
 
-  const handleChangeLighting = useCallback((mode: LightingMode) => {
-    setLightingMode(mode);
-  }, []);
+  const handleChangeLighting = useCallback(
+    (mode: LightingMode) => {
+      setLightingMode(mode);
+    },
+    [setLightingMode]
+  );
 
-  const handleChangeLabelMode = useCallback((mode: LabelMode) => {
-    setLabelMode(mode);
-  }, []);
+  const handleChangeLabelMode = useCallback(
+    (mode: LabelMode) => {
+      setLabelMode(mode);
+    },
+    [setLabelMode]
+  );
 
   const handleToggleDock = useCallback(() => {
     setDockCollapsed((prev) => !prev);
@@ -173,10 +272,45 @@ export default function App() {
 
   const handleToggleMusic = useCallback(() => {
     setMusicEnabled((prev) => !prev);
-  }, []);
+  }, [setMusicEnabled]);
 
   const handleTriggerWalkAction = useCallback(() => {
     walkInputRef.current.actionTrigger += 1;
+  }, []);
+
+  const handleGoogleLogin = useCallback(() => {
+    void signInWithGoogle({
+      lightingMode,
+      labelMode,
+      musicEnabled,
+      lastSpot: playerSpotRef.current,
+    });
+  }, [signInWithGoogle, lightingMode, labelMode, musicEnabled, playerSpotRef]);
+
+  const handleWalkExitSpot = useCallback(
+    (spot: PlayerCampusSpot) => {
+      playerSpotRef.current = spot;
+      if (profile) {
+        void saveLastSpot(spot);
+      }
+    },
+    [profile, saveLastSpot, playerSpotRef]
+  );
+
+  const handleSaveCurrentSpot = useCallback(() => {
+    if (!profile) return;
+    void saveLastSpot(playerSpotRef.current);
+  }, [profile, saveLastSpot, playerSpotRef]);
+
+  const handleWarpToSavedSpot = useCallback((spot: PlayerCampusSpot) => {
+    setAutoPreviewMode('off');
+    setSelectedId(null);
+    setDockCollapsed(true);
+    setWalkMode(true);
+    setTeleportSpotRequest((prev) => ({
+      spot,
+      token: (prev?.token ?? 0) + 1,
+    }));
   }, []);
 
   useEffect(() => {
@@ -196,7 +330,18 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [setMusicEnabled]);
+
+  const playerProfileProp = useMemo(
+    () =>
+      profile
+        ? {
+            displayName: profile.displayName,
+            avatarColor: profile.avatarColor,
+          }
+        : null,
+    [profile]
+  );
 
   const bgClass =
     lightingMode === 'night' || lightingMode === 'lateNight'
@@ -225,6 +370,10 @@ export default function App() {
             walkMode={walkMode}
             walkInputRef={walkInputRef}
             resetToken={resetToken}
+            playerProfile={playerProfileProp}
+            playerSpotRef={playerSpotRef}
+            teleportSpotRequest={teleportSpotRequest}
+            onWalkExitSpot={handleWalkExitSpot}
             onSelectLocation={handleManualSelect}
             onAdvanceAutoPreview={handleAdvanceAutoPreview}
             onStopAutoPreview={handleStopAutoPreview}
@@ -248,6 +397,19 @@ export default function App() {
             goldenAuraActive={goldenAuraActive}
             dockCollapsed={dockCollapsed}
             musicEnabled={musicEnabled}
+            userPhotoUrl={user?.photoURL ?? null}
+            userProfile={profile}
+            authReady={authReady}
+            signingIn={signingIn}
+            savingProfile={saving}
+            lastSavedAt={lastSavedAt}
+            authNotice={authNotice}
+            onDismissAuthNotice={clearAuthNotice}
+            onGoogleLogin={handleGoogleLogin}
+            onSignOut={() => void signOutUser()}
+            onSaveIdentity={saveIdentity}
+            onSaveCurrentSpot={handleSaveCurrentSpot}
+            onWarpToSavedSpot={handleWarpToSavedSpot}
             onSelectLocation={handleManualSelect}
             onChangeZone={handleChangeZone}
             onChangeLabelMode={handleChangeLabelMode}
@@ -268,5 +430,36 @@ export default function App() {
         </>
       )}
     </main>
+  );
+}
+
+export default function App() {
+  const [lightingMode, setLightingMode] = useState<LightingMode>('day');
+  const [labelMode, setLabelMode] = useState<LabelMode>('hidden');
+  const [musicEnabled, setMusicEnabled] = useState<boolean>(true);
+  const playerSpotRef = useRef<PlayerCampusSpot>({ ...DEFAULT_SPOT });
+
+  const initialSnapshot = useMemo(
+    () => ({
+      lightingMode,
+      labelMode,
+      musicEnabled,
+      lastSpot: playerSpotRef.current,
+    }),
+    [lightingMode, labelMode, musicEnabled]
+  );
+
+  return (
+    <AuthProvider initialSnapshot={initialSnapshot}>
+      <AppContent
+        lightingMode={lightingMode}
+        setLightingMode={setLightingMode}
+        labelMode={labelMode}
+        setLabelMode={setLabelMode}
+        musicEnabled={musicEnabled}
+        setMusicEnabled={setMusicEnabled}
+        playerSpotRef={playerSpotRef}
+      />
+    </AuthProvider>
   );
 }

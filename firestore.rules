@@ -1,0 +1,148 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened Primitive Helpers
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidAvatarColor(c) {
+      return c is int && c in [1920728, 14753096, 366185, 8141549, 14251782, 561586, 14362487, 5195493];
+    }
+
+    function isValidLightingMode(m) {
+      return m is string && m.size() <= 16 && m in ['day', 'evening', 'night', 'lateNight'];
+    }
+
+    function isValidLabelMode(m) {
+      return m is string && m.size() <= 16 && m in ['hidden', 'priority', 'all'];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'avatarColor',
+          'lightingMode',
+          'labelMode',
+          'musicEnabled',
+          'lastSpotX',
+          'lastSpotY',
+          'lastSpotZ',
+          'lastSpotYaw',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'avatarColor',
+          'lightingMode',
+          'labelMode',
+          'musicEnabled',
+          'lastSpotX',
+          'lastSpotY',
+          'lastSpotZ',
+          'lastSpotYaw',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && request.auth.token.email is string
+        && data.email == request.auth.token.email
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 32
+        && isValidAvatarColor(data.avatarColor)
+        && isValidLightingMode(data.lightingMode)
+        && isValidLabelMode(data.labelMode)
+        && data.musicEnabled is bool
+        && data.lastSpotX is number && data.lastSpotX >= -300 && data.lastSpotX <= 300
+        && data.lastSpotY is number && data.lastSpotY >= -20 && data.lastSpotY <= 120
+        && data.lastSpotZ is number && data.lastSpotZ >= -300 && data.lastSpotZ <= 300
+        && data.lastSpotYaw is number && data.lastSpotYaw >= -100 && data.lastSpotYaw <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Owner-only user profile & persisted preferences
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isVerifiedUser() && existing().uid == request.auth.uid;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update display name / avatar color
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarColor', 'updatedAt'])
+          ||
+          // Action: Update environment & UI preferences
+          incoming().diff(existing()).affectedKeys().hasOnly(['lightingMode', 'labelMode', 'musicEnabled', 'updatedAt'])
+          ||
+          // Action: Update saved campus explorer coordinates
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastSpotX', 'lastSpotY', 'lastSpotZ', 'lastSpotYaw', 'updatedAt'])
+          ||
+          // Action: Save full settings snapshot
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'avatarColor',
+            'lightingMode',
+            'labelMode',
+            'musicEnabled',
+            'lastSpotX',
+            'lastSpotY',
+            'lastSpotZ',
+            'lastSpotYaw',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if false;
+    }
+  }
+}

@@ -18,6 +18,7 @@ export interface ExplorerCharacterHandle {
   shadowMesh: THREE.Mesh;
   fillLight: THREE.PointLight;
   setGoldenAura: (active: boolean, elapsed: number) => void;
+  setIdentity: (label?: string, accentHex?: number) => void;
   dispose: () => void;
 }
 
@@ -98,7 +99,7 @@ function createPlayerNameplateTexture(label: string, accentHex: number): THREE.C
   ctx.font = 'bold 24px "Noto Sans Thai", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, 128, 33);
+  ctx.fillText(label, 128, 33, 204);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -443,22 +444,48 @@ export function createExplorerCharacter(
   auraLight.visible = false;
   auraGroup.add(auraLight);
 
-  // Optional floating multiplayer nameplate
-  if (options.label) {
-    const nameTex = createPlayerNameplateTexture(options.label, accentColor);
-    ownedTex.push(nameTex);
-    const nameMat = trackMat(
-      new THREE.SpriteMaterial({
-        map: nameTex,
-        transparent: true,
-        depthWrite: false,
-      })
-    );
-    const nameSprite = new THREE.Sprite(nameMat);
-    nameSprite.position.set(0, 2.25, 0);
-    nameSprite.scale.set(1.55, 0.39, 1);
-    nameSprite.userData.noShadow = true;
-    group.add(nameSprite);
+  // Optional floating multiplayer nameplate (dynamically updatable when Gmail user updates name/color)
+  let currentLabel = options.label ?? '';
+  let currentAccent = accentColor;
+  let nameTex: THREE.CanvasTexture | null = null;
+  let nameMat: THREE.SpriteMaterial | null = null;
+  let nameSprite: THREE.Sprite | null = null;
+
+  const applyNameplate = (labelText: string, borderHex: number) => {
+    if (!labelText) {
+      if (nameSprite) nameSprite.visible = false;
+      return;
+    }
+    const nextTex = createPlayerNameplateTexture(labelText, borderHex);
+    if (!nameSprite || !nameMat) {
+      nameMat = trackMat(
+        new THREE.SpriteMaterial({
+          map: nextTex,
+          transparent: true,
+          depthWrite: false,
+        })
+      );
+      nameSprite = new THREE.Sprite(nameMat);
+      nameSprite.position.set(0, 2.25, 0);
+      nameSprite.scale.set(1.55, 0.39, 1);
+      nameSprite.userData.noShadow = true;
+      group.add(nameSprite);
+    } else {
+      if (nameTex) {
+        nameTex.dispose();
+        const idx = ownedTex.indexOf(nameTex);
+        if (idx >= 0) ownedTex.splice(idx, 1);
+      }
+      nameMat.map = nextTex;
+      nameMat.needsUpdate = true;
+      nameSprite.visible = true;
+    }
+    nameTex = nextTex;
+    ownedTex.push(nextTex);
+  };
+
+  if (currentLabel) {
+    applyNameplate(currentLabel, currentAccent);
   }
 
   // Soft radial contact shadow decal on the ground (kept separate from vertical jump motion)
@@ -602,6 +629,23 @@ export function createExplorerCharacter(
     }
   };
 
+  const setIdentity = (label?: string, accentHex?: number) => {
+    if (typeof accentHex === 'number' && accentHex !== currentAccent) {
+      currentAccent = accentHex;
+      baseColors.pack = accentHex;
+      baseColors.tie = accentHex;
+      if (!wasGoldenActive) {
+        packMat.color.setHex(accentHex);
+        tieMat.color.setHex(accentHex);
+      }
+    }
+    const nextLabel = label ?? '';
+    if (nextLabel !== currentLabel || (nextLabel && typeof accentHex === 'number')) {
+      currentLabel = nextLabel;
+      applyNameplate(currentLabel, currentAccent);
+    }
+  };
+
   return {
     group,
     hips,
@@ -614,6 +658,7 @@ export function createExplorerCharacter(
     shadowMesh,
     fillLight,
     setGoldenAura,
+    setIdentity,
     dispose: () => {
       for (const g of ownedGeos) g.dispose();
       for (const m of ownedMats) m.dispose();
