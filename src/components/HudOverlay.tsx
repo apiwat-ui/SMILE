@@ -8,6 +8,7 @@ import {
   EyeOff,
   Layers,
   Moon,
+  MoonStar,
   Pause,
   Play,
   RotateCcw,
@@ -456,6 +457,19 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 >
                   <Moon className="h-3.5 w-3.5" />
                   <span>กลางคืน</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeLighting('lateNight')}
+                  aria-pressed={lightingMode === 'lateNight'}
+                  className={`flex min-h-[38px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 sm:min-h-[34px] ${
+                    lightingMode === 'lateNight'
+                      ? 'border border-violet-400/60 bg-violet-500/25 text-violet-200'
+                      : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                  }`}
+                >
+                  <MoonStar className="h-3.5 w-3.5" />
+                  <span>ดึก</span>
                 </button>
               </div>
 

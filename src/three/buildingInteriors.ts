@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CampusMaterials } from './materials';
 
 export interface IndoorActorHandle {
+  group: THREE.Group;
   torso: THREE.Object3D;
   armL: THREE.Object3D;
   armR: THREE.Object3D;
@@ -10,6 +11,7 @@ export interface IndoorActorHandle {
 }
 
 export interface ThaiMusicianHandle {
+  group: THREE.Group;
   torso: THREE.Object3D;
   armL: THREE.Object3D;
   armR: THREE.Object3D;
@@ -20,6 +22,7 @@ export interface ThaiMusicianHandle {
 export interface InteriorHandles {
   indoorActors: IndoorActorHandle[];
   thaiMusicians: ThaiMusicianHandle[];
+  peopleGroups: THREE.Object3D[];
 }
 
 // Reusable batch collector converting thousands of repeated classroom props into ~12 InstancedMesh draw calls
@@ -73,8 +76,8 @@ class InteriorBatch {
     bucket.matrices.push(this.dummy.matrix.clone());
   }
 
-  flushInto(parent: THREE.Group) {
-    this.buckets.forEach((bucket) => {
+  flushInto(parent: THREE.Group, peopleGroups?: THREE.Object3D[]) {
+    this.buckets.forEach((bucket, key) => {
       const count = bucket.matrices.length;
       if (count === 0) return;
       const im = new THREE.InstancedMesh(bucket.geo, bucket.mat, count);
@@ -87,6 +90,9 @@ class InteriorBatch {
       im.receiveShadow = false;
       im.userData.noShadow = true;
       parent.add(im);
+      if (peopleGroups && (key.startsWith('studentChest_') || key === 'skinHead' || key === 'hairDark')) {
+        peopleGroups.push(im);
+      }
     });
   }
 }
@@ -462,7 +468,7 @@ export function buildBuilding2Interior(
     youngArtist.group.position.set(ex, artY, -0.1);
     youngArtist.group.rotation.y = Math.PI;
     buildingGroup.add(youngArtist.group);
-    handles.indoorActors.push({ torso: youngArtist.torso, armL: youngArtist.armL, armR: youngArtist.armR, phase: k * 1.1, mode: 'paint' });
+    handles.indoorActors.push({ group: youngArtist.group, torso: youngArtist.torso, armL: youngArtist.armL, armR: youngArtist.armR, phase: k * 1.1, mode: 'paint' });
   }
   // Art supply table
   batch.addBox('woodDesk', mats.wallWoodDark, rx, artY + 0.55, 2.0, 2.8, 0.08, 0.9);
@@ -479,7 +485,7 @@ export function buildBuilding2Interior(
   const danceTeacher = createAnimatedPerson(mats, { shirtHex: 0xfde047, pantsHex: 0x7c2d12, seated: false, scale: 0.92, crownGold: true });
   danceTeacher.group.position.set(rx, danceY, -1.6);
   buildingGroup.add(danceTeacher.group);
-  handles.indoorActors.push({ torso: danceTeacher.torso, armL: danceTeacher.armL, armR: danceTeacher.armR, phase: 0, mode: 'dance' });
+  handles.indoorActors.push({ group: danceTeacher.group, torso: danceTeacher.torso, armL: danceTeacher.armL, armR: danceTeacher.armR, phase: 0, mode: 'dance' });
 
   for (let dIdx = 0; dIdx < 3; dIdx++) {
     const dancer = createAnimatedPerson(mats, {
@@ -492,7 +498,7 @@ export function buildBuilding2Interior(
     dancer.group.position.set(rx - 1.9 + dIdx * 1.9, danceY, 0.8);
     dancer.group.rotation.y = Math.PI;
     buildingGroup.add(dancer.group);
-    handles.indoorActors.push({ torso: dancer.torso, armL: dancer.armL, armR: dancer.armR, phase: dIdx * 0.7 + 0.4, mode: 'dance' });
+    handles.indoorActors.push({ group: dancer.group, torso: dancer.torso, armL: dancer.armL, armR: dancer.armR, phase: dIdx * 0.7 + 0.4, mode: 'dance' });
   }
 
   // Floor 2 Right-End Deck (ชั้น 2 ขวาสุด): ห้องดนตรีไทย 1 (y = 4.8 .. 6.85)
@@ -511,10 +517,10 @@ export function buildBuilding2Interior(
     p.group.position.set(mxList[idx], musicY, 1.15);
     p.group.rotation.y = Math.PI;
     buildingGroup.add(p.group);
-    handles.thaiMusicians.push({ torso: p.torso, armL: p.armL, armR: p.armR, phase: idx * 0.9, instrument: inst });
+    handles.thaiMusicians.push({ group: p.group, torso: p.torso, armL: p.armL, armR: p.armR, phase: idx * 0.9, instrument: inst });
   });
 
-  batch.flushInto(buildingGroup);
+  batch.flushInto(buildingGroup, handles.peopleGroups);
 }
 
 // =========================================================================
@@ -791,7 +797,7 @@ export function buildBuilding6Interior(
   const langT = createAnimatedPerson(mats, { shirtHex: 0xfbcfe8, seated: true, scale: 0.9 });
   langT.group.position.set(-12.1, y1, 0.78);
   buildingGroup.add(langT.group);
-  handles.indoorActors.push({ torso: langT.torso, armL: langT.armL, armR: langT.armR, phase: 0.5, mode: 'work' });
+  handles.indoorActors.push({ group: langT.group, torso: langT.torso, armL: langT.armL, armR: langT.armR, phase: 0.5, mode: 'work' });
 
   // 1) & 6) Two Internal Stairwells rising cleanly from Floor 1 -> Floor 4
   addInternalStairwell(batch, mats, -8.9, 4, fh, d);
@@ -839,7 +845,7 @@ export function buildBuilding6Interior(
     }
   }
 
-  batch.flushInto(buildingGroup);
+  batch.flushInto(buildingGroup, handles.peopleGroups);
 }
 
 // =========================================================================
@@ -909,7 +915,7 @@ export function buildSchoolBankInterior(
     const teller = createAnimatedPerson(mats, { shirtHex: 0xf472b6, seated: true, scale: 0.92 });
     teller.group.position.set(tx, y, -1.25);
     group.add(teller.group);
-    handles.indoorActors.push({ torso: teller.torso, armL: teller.armL, armR: teller.armR, phase: tx, mode: 'work' });
+    handles.indoorActors.push({ group: teller.group, torso: teller.torso, armL: teller.armL, armR: teller.armR, phase: tx, mode: 'work' });
   }
 
   // 2 Student customers queuing at deposit/withdrawal counter
@@ -918,7 +924,7 @@ export function buildSchoolBankInterior(
     cust.group.position.set(sx, y, 0.85);
     cust.group.rotation.y = Math.PI;
     group.add(cust.group);
-    handles.indoorActors.push({ torso: cust.torso, armL: cust.armL, armR: cust.armR, phase: sx + 1.4, mode: 'work' });
+    handles.indoorActors.push({ group: cust.group, torso: cust.torso, armL: cust.armL, armR: cust.armR, phase: sx + 1.4, mode: 'work' });
   }
 
   batch.flushInto(group);
@@ -949,7 +955,7 @@ export function buildCafeGunEngInterior(
   const barista = createAnimatedPerson(mats, { shirtHex: 0x18181b, seated: false, scale: 0.92 });
   barista.group.position.set(-2.6, floorY, -3.45);
   group.add(barista.group);
-  handles.indoorActors.push({ torso: barista.torso, armL: barista.armL, armR: barista.armR, phase: 0.3, mode: 'work' });
+  handles.indoorActors.push({ group: barista.group, torso: barista.torso, armL: barista.armL, armR: barista.armR, phase: 0.3, mode: 'work' });
 
   // ทีวีเมนู & ทีวีบันเทิงภายในคาเฟ่ (TV screens)
   batch.addBox('bezelBlack', mats.wallMatteBlack, -2.4, floorY + 2.35, -3.95, 1.9, 1.1, 0.12);

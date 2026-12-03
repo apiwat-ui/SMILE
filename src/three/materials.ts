@@ -96,14 +96,18 @@ export interface CampusMaterials {
   buildingShowcaseGlass: THREE.MeshStandardMaterial;
   schoolBuildingLightMat: THREE.MeshStandardMaterial;
   schoolBuildingWindowMat: THREE.MeshStandardMaterial;
-  setShowcaseWindowsMode: (mode: 'day' | 'evening' | 'night') => void;
+  setShowcaseWindowsMode: (mode: 'day' | 'evening' | 'night' | 'lateNight') => void;
   movieScreenMat: THREE.MeshStandardMaterial;
   updateMovieScreen: (elapsed: number) => void;
   lampGlowMat: THREE.MeshStandardMaterial;
   buildingLightMat: THREE.MeshStandardMaterial;
   domeLightMat: THREE.MeshStandardMaterial;
+  garageLightMat: THREE.MeshStandardMaterial;
+  stadiumFloodMat: THREE.MeshStandardMaterial;
   cafeGlowMat: THREE.MeshStandardMaterial;
+  streetLampMat: THREE.MeshStandardMaterial;
   parkLampMat: THREE.MeshStandardMaterial;
+  lampOffMat: THREE.MeshStandardMaterial;
   haloWarmMat: THREE.MeshBasicMaterial;
   haloCoolMat: THREE.MeshBasicMaterial;
   cloudMat: THREE.MeshStandardMaterial;
@@ -1719,6 +1723,63 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
       closedUnlitBlindTex.wrapS = THREE.RepeatWrapping;
       closedUnlitBlindTex.repeat.set(4, 1);
 
+      const lateNightWhiteBlindTex = regTex(
+        makeCanvasTexture(
+          512,
+          256,
+          (ctx, w, h) => {
+            // 90% unlit dark blinds + 10% cool-white lit window bay per floor
+            const grad = ctx.createLinearGradient(0, 0, 0, h);
+            grad.addColorStop(0, '#334155');
+            grad.addColorStop(0.5, '#1e293b');
+            grad.addColorStop(1, '#0f172a');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, w, h);
+
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+            for (let y = 8; y < h; y += 14) {
+              ctx.fillRect(0, y, w, 3);
+            }
+
+            // 10% width cool-white illuminated room section
+            const litX = Math.round(w * 0.14);
+            const litW = Math.round(w * 0.1);
+            const whiteGrad = ctx.createLinearGradient(0, 0, 0, h);
+            whiteGrad.addColorStop(0, '#ffffff');
+            whiteGrad.addColorStop(0.65, '#f8fafc');
+            whiteGrad.addColorStop(1, '#e2e8f0');
+            ctx.fillStyle = whiteGrad;
+            ctx.fillRect(litX, 0, litW, h);
+
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+            for (let y = 8; y < h; y += 14) {
+              ctx.fillRect(litX, y, litW, 2);
+            }
+          },
+          maxAniso
+        )
+      );
+      lateNightWhiteBlindTex.wrapS = THREE.ClampToEdgeWrapping;
+      lateNightWhiteBlindTex.repeat.set(1, 1);
+
+      const lateNightWhiteEmissiveTex = regTex(
+        makeCanvasTexture(
+          512,
+          256,
+          (ctx, w, h) => {
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(0, 0, w, h);
+            const litX = Math.round(w * 0.14);
+            const litW = Math.round(w * 0.1);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(litX, 0, litW, h);
+          },
+          maxAniso
+        )
+      );
+      lateNightWhiteEmissiveTex.wrapS = THREE.ClampToEdgeWrapping;
+      lateNightWhiteEmissiveTex.repeat.set(1, 1);
+
       const mat = regMat(
         new THREE.MeshStandardMaterial({
           color: 0xbae6fd,
@@ -1731,6 +1792,8 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
       );
       mat.userData.closedBlindTex = closedBlindTex;
       mat.userData.closedUnlitBlindTex = closedUnlitBlindTex;
+      mat.userData.lateNightWhiteBlindTex = lateNightWhiteBlindTex;
+      mat.userData.lateNightWhiteEmissiveTex = lateNightWhiteEmissiveTex;
       return mat;
     })(),
     schoolBuildingLightMat: regMat(
@@ -1752,10 +1815,11 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
         flatShading: true,
       })
     ),
-    setShowcaseWindowsMode: function (mode: 'day' | 'evening' | 'night') {
+    setShowcaseWindowsMode: function (mode: 'day' | 'evening' | 'night' | 'lateNight') {
       const m = this.buildingShowcaseGlass;
       const blindTex = m.userData.closedBlindTex as THREE.CanvasTexture;
-      const unlitBlindTex = m.userData.closedUnlitBlindTex as THREE.CanvasTexture;
+      const lateWhiteTex = m.userData.lateNightWhiteBlindTex as THREE.CanvasTexture;
+      const lateEmissiveTex = m.userData.lateNightWhiteEmissiveTex as THREE.CanvasTexture;
       const lMat = this.schoolBuildingLightMat;
       const wMat = this.schoolBuildingWindowMat;
 
@@ -1798,6 +1862,26 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
         wMat.color.setHex(0xfef08a);
         wMat.emissive.setHex(0xf59e0b);
         wMat.emissiveIntensity = 0.45;
+      } else if (mode === 'lateNight') {
+        // Late Night: 10% white light on each floor (remaining 90% unlit dark blinds)
+        m.map = lateWhiteTex;
+        m.emissiveMap = lateEmissiveTex;
+        m.color.setHex(0xffffff);
+        m.emissive.setHex(0xffffff);
+        m.emissiveIntensity = 1.15;
+        m.transparent = false;
+        m.opacity = 1.0;
+        m.roughness = 0.62;
+        m.metalness = 0.04;
+        m.depthWrite = true;
+
+        lMat.color.setHex(0xffffff);
+        lMat.emissive.setHex(0xf8fafc);
+        lMat.emissiveIntensity = 0.28;
+
+        wMat.color.setHex(0xe2e8f0);
+        wMat.emissive.setHex(0xf8fafc);
+        wMat.emissiveIntensity = 0.15;
       } else {
         // Night: Buildings 1-6 close windows AND turn ON warm room lights inside
         m.map = blindTex;
@@ -1850,12 +1934,39 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
         flatShading: true,
       })
     ),
+    garageLightMat: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        emissive: 0xe0f2fe,
+        emissiveIntensity: 0.1,
+        roughness: 0.18,
+        flatShading: true,
+      })
+    ),
+    stadiumFloodMat: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        emissive: 0xe0f2fe,
+        emissiveIntensity: 0.1,
+        roughness: 0.18,
+        flatShading: true,
+      })
+    ),
     cafeGlowMat: regMat(
       new THREE.MeshStandardMaterial({
         color: 0xffedd5,
         emissive: 0xfb923c,
         emissiveIntensity: 0.1,
         roughness: 0.25,
+        flatShading: true,
+      })
+    ),
+    streetLampMat: regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xfef9c3,
+        emissive: 0xfde047,
+        emissiveIntensity: 0.12,
+        roughness: 0.22,
         flatShading: true,
       })
     ),
@@ -1868,6 +1979,7 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
         flatShading: true,
       })
     ),
+    lampOffMat: std({ color: 0x1e293b, roughness: 0.7, metalness: 0.1 }),
     haloWarmMat: regMat(
       new THREE.MeshBasicMaterial({
         color: 0xfbbf24,

@@ -154,7 +154,7 @@ export default function App() {
   }, []);
 
   const bgClass =
-    lightingMode === 'night'
+    lightingMode === 'night' || lightingMode === 'lateNight'
       ? 'bg-slate-950'
       : lightingMode === 'evening'
         ? 'bg-orange-100'

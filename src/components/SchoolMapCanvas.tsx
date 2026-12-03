@@ -6,7 +6,7 @@ import { CAMPUS_LOCATIONS, CampusLocation, CampusZone } from '../data/campusLoca
 import { AnimatedSceneHandles, buildNangrongCampus } from '../three/builders';
 import { createCampusMaterials, CampusMaterials } from '../three/materials';
 
-export type LightingMode = 'day' | 'evening' | 'night';
+export type LightingMode = 'day' | 'evening' | 'night' | 'lateNight';
 export type LabelMode = 'priority' | 'all' | 'hidden';
 export type AutoPreviewMode = 'off' | 'tour' | 'orbit360';
 
@@ -86,6 +86,53 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     animHandles: AnimatedSceneHandles;
   } | null>(null);
 
+  const setAllPeopleAndTrafficVisibility = (
+    animHandles: AnimatedSceneHandles,
+    mode: LightingMode
+  ) => {
+    const showPeople = mode !== 'lateNight';
+    const showNightPerformers = mode === 'day' || mode === 'evening';
+
+    for (let i = 0; i < animHandles.students.length; i++) {
+      animHandles.students[i].mesh.visible = showPeople;
+    }
+    for (let i = 0; i < animHandles.sportPlayers.length; i++) {
+      animHandles.sportPlayers[i].mesh.visible = showPeople;
+    }
+    for (let i = 0; i < animHandles.trackMovers.length; i++) {
+      animHandles.trackMovers[i].mesh.visible = showPeople;
+    }
+    for (let i = 0; i < animHandles.workers.length; i++) {
+      animHandles.workers[i].group.visible = showPeople;
+    }
+    for (let i = 0; i < animHandles.thaiMusicians.length; i++) {
+      animHandles.thaiMusicians[i].group.visible = showPeople;
+    }
+    for (let i = 0; i < animHandles.indoorActors.length; i++) {
+      animHandles.indoorActors[i].group.visible = showPeople;
+    }
+    for (let i = 0; i < animHandles.peopleGroups.length; i++) {
+      animHandles.peopleGroups[i].visible = showPeople;
+    }
+    for (let i = 0; i < animHandles.cheerSpecs.length; i++) {
+      animHandles.cheerSpecs[i].group.visible = showNightPerformers;
+    }
+    for (let i = 0; i < animHandles.marchingPlayers.length; i++) {
+      animHandles.marchingPlayers[i].group.visible = showNightPerformers;
+    }
+
+    // Traffic: all vehicles active in day/evening/night; strictly 3 cars driving in lateNight
+    for (let i = 0; i < animHandles.cars.length; i++) {
+      animHandles.cars[i].mesh.visible = mode !== 'lateNight' || i < 3;
+    }
+    for (let i = 0; i < animHandles.parkingCars.length; i++) {
+      animHandles.parkingCars[i].mesh.visible = showPeople;
+    }
+    for (let i = 0; i < animHandles.motorcycleMovers.length; i++) {
+      animHandles.motorcycleMovers[i].mesh.visible = showPeople;
+    }
+  };
+
   const applyLightingMode = (
     rig: NonNullable<typeof sceneLightingRef.current>,
     mode: LightingMode
@@ -113,24 +160,41 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       mats.windowGlass.emissive.setHex(0xf59e0b);
       mats.windowGlass.emissiveIntensity = 0.65;
       mats.lampGlowMat.emissiveIntensity = 1.1;
+      mats.buildingLightMat.color.setHex(0xfffbeb);
+      mats.buildingLightMat.emissive.setHex(0xfef08a);
       mats.buildingLightMat.emissiveIntensity = 1.2;
       mats.domeLightMat.emissiveIntensity = 1.0;
+      mats.garageLightMat.emissiveIntensity = 1.0;
+      mats.stadiumFloodMat.emissiveIntensity = 1.0;
+      mats.cafeGlowMat.color.setHex(0xffedd5);
+      mats.cafeGlowMat.emissive.setHex(0xfb923c);
       mats.cafeGlowMat.emissiveIntensity = 1.1;
+      mats.streetLampMat.emissiveIntensity = 1.0;
       mats.parkLampMat.emissiveIntensity = 1.0;
       mats.haloWarmMat.opacity = 0.16;
       mats.haloCoolMat.opacity = 0.15;
       mats.tvScreenMat.emissiveIntensity = 0.55;
+      mats.cafeMenuTvMat.emissiveIntensity = 0.55;
+      mats.pcMonitorMat.emissiveIntensity = 0.5;
+      mats.astronomyWallMat.emissiveIntensity = 0.45;
       mats.movieScreenMat.emissiveIntensity = 1.8;
       mats.waterfallStream.emissiveIntensity = 0.25;
       mats.waterfallFoam.emissiveIntensity = 0.3;
       for (let i = 0; i < animHandles.nightLights.length; i++) {
         const nl = animHandles.nightLights[i];
+        nl.light.color.setHex(nl.baseColor);
         nl.light.visible = true;
         nl.light.intensity = nl.eveningIntensity;
       }
       for (let i = 0; i < animHandles.nightGlowMeshes.length; i++) {
         animHandles.nightGlowMeshes[i].visible = true;
       }
+      for (let i = 0; i < animHandles.lampUnits.length; i++) {
+        const lu = animHandles.lampUnits[i];
+        lu.bulb.material = lu.litMat;
+        lu.halo.visible = true;
+      }
+      setAllPeopleAndTrafficVisibility(animHandles, mode);
     } else if (mode === 'night') {
       scene.background = new THREE.Color(0x020611);
       if (scene.fog instanceof THREE.Fog) {
@@ -153,24 +217,127 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       mats.windowGlass.emissive.setHex(0xfde047);
       mats.windowGlass.emissiveIntensity = 1.5;
       mats.lampGlowMat.emissiveIntensity = 2.4;
+      mats.buildingLightMat.color.setHex(0xfffbeb);
+      mats.buildingLightMat.emissive.setHex(0xfef08a);
       mats.buildingLightMat.emissiveIntensity = 2.8;
       mats.domeLightMat.emissiveIntensity = 2.8;
+      mats.garageLightMat.emissiveIntensity = 2.6;
+      mats.stadiumFloodMat.emissiveIntensity = 2.8;
+      mats.cafeGlowMat.color.setHex(0xffedd5);
+      mats.cafeGlowMat.emissive.setHex(0xfb923c);
       mats.cafeGlowMat.emissiveIntensity = 2.6;
+      mats.streetLampMat.emissiveIntensity = 2.4;
       mats.parkLampMat.emissiveIntensity = 2.4;
       mats.haloWarmMat.opacity = 0.36;
       mats.haloCoolMat.opacity = 0.34;
       mats.tvScreenMat.emissiveIntensity = 1.35;
+      mats.cafeMenuTvMat.emissiveIntensity = 0.85;
+      mats.pcMonitorMat.emissiveIntensity = 0.75;
+      mats.astronomyWallMat.emissiveIntensity = 0.55;
       mats.movieScreenMat.emissiveIntensity = 2.15;
       mats.waterfallStream.emissiveIntensity = 0.72;
       mats.waterfallFoam.emissiveIntensity = 0.85;
       for (let i = 0; i < animHandles.nightLights.length; i++) {
         const nl = animHandles.nightLights[i];
+        nl.light.color.setHex(nl.baseColor);
         nl.light.visible = true;
         nl.light.intensity = nl.nightIntensity;
       }
       for (let i = 0; i < animHandles.nightGlowMeshes.length; i++) {
         animHandles.nightGlowMeshes[i].visible = true;
       }
+      for (let i = 0; i < animHandles.lampUnits.length; i++) {
+        const lu = animHandles.lampUnits[i];
+        lu.bulb.material = lu.litMat;
+        lu.halo.visible = true;
+      }
+      setAllPeopleAndTrafficVisibility(animHandles, mode);
+    } else if (mode === 'lateNight') {
+      scene.background = new THREE.Color(0x01030a);
+      if (scene.fog instanceof THREE.Fog) {
+        scene.fog.color.setHex(0x01030a);
+      }
+      scene.environmentIntensity = 0.02;
+      sunLight.color.setHex(0x3b5998);
+      sunLight.intensity = 0.07;
+      sunLight.position.set(-65, 95, 70);
+      hemiLight.color.setHex(0x0f172a);
+      hemiLight.groundColor.setHex(0x02040a);
+      hemiLight.intensity = 0.08;
+      rimLight.color.setHex(0x2563eb);
+      rimLight.intensity = 0.04;
+      renderer.toneMappingExposure = 0.96;
+      stars.visible = true;
+      moonGroup.visible = true;
+      mats.cloudMat.color.setHex(0x0f172a);
+      // Every building turns on 10% cool-white light per floor
+      mats.setShowcaseWindowsMode('lateNight');
+      mats.windowGlass.emissive.setHex(0xf8fafc);
+      mats.windowGlass.emissiveIntensity = 0.15;
+      mats.lampGlowMat.emissiveIntensity = 0.55;
+      mats.buildingLightMat.color.setHex(0xffffff);
+      mats.buildingLightMat.emissive.setHex(0xf8fafc);
+      mats.buildingLightMat.emissiveIntensity = 0.28;
+      mats.cafeGlowMat.color.setHex(0xffffff);
+      mats.cafeGlowMat.emissive.setHex(0xf8fafc);
+      mats.cafeGlowMat.emissiveIntensity = 0.26;
+      // Domes & Garages turned ON
+      mats.domeLightMat.emissiveIntensity = 2.6;
+      mats.garageLightMat.emissiveIntensity = 2.4;
+      mats.stadiumFloodMat.emissiveIntensity = 0;
+      // Street/road lamps boosted by +30% brightness
+      mats.streetLampMat.emissiveIntensity = 1.95;
+      mats.parkLampMat.emissiveIntensity = 1.5;
+      mats.haloWarmMat.opacity = 0.286;
+      mats.haloCoolMat.opacity = 0.28;
+      mats.tvScreenMat.emissiveIntensity = 0;
+      mats.cafeMenuTvMat.emissiveIntensity = 0;
+      mats.pcMonitorMat.emissiveIntensity = 0;
+      mats.astronomyWallMat.emissiveIntensity = 0.05;
+      mats.movieScreenMat.emissiveIntensity = 0.04;
+      mats.waterfallStream.emissiveIntensity = 0.25;
+      mats.waterfallFoam.emissiveIntensity = 0.3;
+
+      for (let i = 0; i < animHandles.nightLights.length; i++) {
+        const nl = animHandles.nightLights[i];
+        if (nl.category === 'construction' || nl.category === 'stadium') {
+          nl.light.visible = false;
+          nl.light.intensity = 0;
+        } else if (nl.category === 'dome' || nl.category === 'garage') {
+          nl.light.color.setHex(nl.baseColor);
+          nl.light.visible = true;
+          nl.light.intensity = nl.nightIntensity;
+        } else if (nl.category === 'building') {
+          // 10% white illumination per building
+          nl.light.color.setHex(0xf8fafc);
+          nl.light.visible = true;
+          nl.light.intensity = nl.nightIntensity * 0.1;
+        } else if (nl.category === 'road') {
+          // Road lighting boosted +30% over late-night baseline
+          nl.light.color.setHex(nl.baseColor);
+          nl.light.visible = true;
+          nl.light.intensity = nl.nightIntensity * 0.845;
+        } else {
+          // Remaining park/misc lights keep 75% off rule
+          const keepOn = i % 4 === 0;
+          nl.light.color.setHex(nl.baseColor);
+          nl.light.visible = keepOn;
+          nl.light.intensity = keepOn ? nl.nightIntensity * 0.65 : 0;
+        }
+      }
+      for (let i = 0; i < animHandles.nightGlowMeshes.length; i++) {
+        const mesh = animHandles.nightGlowMeshes[i];
+        const cat = mesh.userData.category as string | undefined;
+        mesh.visible = cat === 'dome' || cat === 'garage';
+      }
+      // 75% of lamp posts off (lit street lamps glow +30% brighter); construction floods off
+      for (let i = 0; i < animHandles.lampUnits.length; i++) {
+        const lu = animHandles.lampUnits[i];
+        const keepOn = !lu.isConstruction && i % 4 === 0;
+        lu.bulb.material = keepOn ? lu.litMat : mats.lampOffMat;
+        lu.halo.visible = keepOn;
+      }
+      setAllPeopleAndTrafficVisibility(animHandles, mode);
     } else {
       scene.background = new THREE.Color(0xc8e8ff);
       if (scene.fog instanceof THREE.Fog) {
@@ -193,22 +360,39 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       mats.windowGlass.emissive.setHex(0x1e3a8a);
       mats.windowGlass.emissiveIntensity = 0.18;
       mats.lampGlowMat.emissiveIntensity = 0.12;
+      mats.buildingLightMat.color.setHex(0xfffbeb);
+      mats.buildingLightMat.emissive.setHex(0xfef08a);
       mats.buildingLightMat.emissiveIntensity = 0.08;
       mats.domeLightMat.emissiveIntensity = 0.1;
+      mats.garageLightMat.emissiveIntensity = 0.1;
+      mats.stadiumFloodMat.emissiveIntensity = 0.1;
+      mats.cafeGlowMat.color.setHex(0xffedd5);
+      mats.cafeGlowMat.emissive.setHex(0xfb923c);
       mats.cafeGlowMat.emissiveIntensity = 0.1;
+      mats.streetLampMat.emissiveIntensity = 0.12;
       mats.parkLampMat.emissiveIntensity = 0.12;
       mats.tvScreenMat.emissiveIntensity = 0.35;
+      mats.cafeMenuTvMat.emissiveIntensity = 0.45;
+      mats.pcMonitorMat.emissiveIntensity = 0.45;
+      mats.astronomyWallMat.emissiveIntensity = 0.45;
       mats.movieScreenMat.emissiveIntensity = 1.5;
       mats.waterfallStream.emissiveIntensity = 0.22;
       mats.waterfallFoam.emissiveIntensity = 0.28;
       for (let i = 0; i < animHandles.nightLights.length; i++) {
         const nl = animHandles.nightLights[i];
+        nl.light.color.setHex(nl.baseColor);
         nl.light.visible = false;
         nl.light.intensity = 0;
       }
       for (let i = 0; i < animHandles.nightGlowMeshes.length; i++) {
         animHandles.nightGlowMeshes[i].visible = false;
       }
+      for (let i = 0; i < animHandles.lampUnits.length; i++) {
+        const lu = animHandles.lampUnits[i];
+        lu.bulb.material = lu.litMat;
+        lu.halo.visible = false;
+      }
+      setAllPeopleAndTrafficVisibility(animHandles, mode);
     }
   };
 
@@ -392,9 +576,9 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     stars.visible = false;
     scene.add(stars);
 
-    // Giant Full Moon rising behind Building 4 in Night mode (พระจันทร์ดวงโตหลังอาคาร 4)
+    // Giant Full Moon rising high in the night sky behind Building 4 (พระจันทร์ดวงโตลอยสูงหลังอาคาร 4)
     const moonGroup = new THREE.Group();
-    moonGroup.position.set(-4, 19.5, -138);
+    moonGroup.position.set(-4, 27.5, -138);
     moonGroup.visible = false;
     const moonMesh = new THREE.Mesh(
       new THREE.SphereGeometry(12.2, 24, 18),
@@ -608,8 +792,10 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       if (disposed) return;
       const dt = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.elapsedTime;
+      const curMode = lightingModeRef.current;
+      const isLateNight = curMode === 'lateNight';
 
-      if (elapsed - lastMovieFrameAt >= 0.05) {
+      if (!isLateNight && elapsed - lastMovieFrameAt >= 0.05) {
         lastMovieFrameAt = elapsed;
         mats.updateMovieScreen(elapsed);
       }
@@ -655,7 +841,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         const flag = animHandles.flags[i];
         flag.rotation.y = Math.sin(elapsed * 3.2 + i) * 0.14;
       }
-      if (animHandles.craneArm) {
+      if (animHandles.craneArm && !isLateNight) {
         animHandles.craneArm.rotation.y = Math.sin(elapsed * 0.35) * 0.65;
       }
       for (let i = 0; i < animHandles.clouds.length; i++) {
@@ -663,7 +849,8 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         c.mesh.position.x += c.speed * dt;
         if (c.mesh.position.x > 135) c.mesh.position.x = -125;
       }
-      for (let i = 0; i < animHandles.cars.length; i++) {
+      const activeCarCount = isLateNight ? Math.min(3, animHandles.cars.length) : animHandles.cars.length;
+      for (let i = 0; i < activeCarCount; i++) {
         const car = animHandles.cars[i];
         if (car.axis === 'x') {
           car.mesh.position.x += car.speed * car.dir * dt;
@@ -673,28 +860,6 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
           car.mesh.position.z += car.speed * car.dir * dt;
           if (car.dir === 1 && car.mesh.position.z > car.max) car.mesh.position.z = car.min;
           if (car.dir === -1 && car.mesh.position.z < car.min) car.mesh.position.z = car.max;
-        }
-      }
-      for (let i = 0; i < animHandles.students.length; i++) {
-        const s = animHandles.students[i];
-        s.mesh.position.y = s.basePos.y + Math.abs(Math.sin(elapsed * 2.8 + s.phase)) * 0.12;
-      }
-      for (let i = 0; i < animHandles.workers.length; i++) {
-        const w = animHandles.workers[i];
-        if (w.mode === 'hammer') {
-          const swing = Math.sin(elapsed * 7.2 + w.phase);
-          w.armR.rotation.set(-0.95 + swing * 0.55, 0, 0);
-          w.armL.rotation.set(-0.45, 0, 0.15);
-          w.torso.rotation.x = 0.18 + swing * 0.08;
-        } else if (w.mode === 'signal') {
-          w.armL.rotation.set(-1.45 + Math.sin(elapsed * 4.0 + w.phase) * 0.45, 0, 0.35);
-          w.armR.rotation.set(-1.45 + Math.cos(elapsed * 4.0 + w.phase) * 0.45, 0, -0.35);
-          w.torso.rotation.x = 0.04;
-        } else {
-          const work = Math.sin(elapsed * 3.4 + w.phase);
-          w.armL.rotation.set(-0.65 + work * 0.28, 0, 0.1);
-          w.armR.rotation.set(-0.65 - work * 0.28, 0, -0.1);
-          w.torso.rotation.x = 0.1 + Math.abs(work) * 0.1;
         }
       }
       for (let i = 0; i < animHandles.waterfallDrops.length; i++) {
@@ -709,229 +874,252 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         const pulse = 0.75 + Math.abs(Math.sin(elapsed * 4.8 + sp.phase)) * 0.65;
         sp.mesh.scale.setScalar(pulse);
       }
-      for (let i = 0; i < animHandles.trackMovers.length; i++) {
-        const m = animHandles.trackMovers[i];
-        m.t = (m.t + m.speed * dt) % 1;
-        m.curve.getPointAt(m.t, _trackPos);
-        m.curve.getTangentAt(m.t, _trackTangent);
-        m.mesh.position.set(
-          _trackPos.x,
-          m.baseY + (m.bounceAmp > 0 ? Math.abs(Math.sin(elapsed * 9.5 + i)) * m.bounceAmp : 0),
-          _trackPos.z
-        );
-        m.mesh.rotation.y = Math.atan2(_trackTangent.x, _trackTangent.z);
-      }
 
-      // Active Sports Balls (Football, Basketballs, Volleyballs)
-      for (let i = 0; i < animHandles.sportBalls.length; i++) {
-        const b = animHandles.sportBalls[i];
-        const wps = b.waypoints;
-        const len = wps.length;
-        b.progress = (b.progress + b.speed * dt) % len;
-        const idx = Math.floor(b.progress);
-        const nextIdx = (idx + 1) % len;
-        const u = b.progress - idx;
-        const a = wps[idx];
-        const c = wps[nextIdx];
-
-        const bx = a[0] + (c[0] - a[0]) * u;
-        const bz = a[2] + (c[2] - a[2]) * u;
-        const baseY = a[1] + (c[1] - a[1]) * u;
-        let arcOffset = 4 * u * (1 - u) * b.arcHeight;
-        if (b.mode === 'rally' && b.sport === 'basketball' && a[1] < 1.5 && c[1] < 1.5) {
-          arcOffset = Math.abs(Math.sin(u * Math.PI * 2)) * (b.arcHeight * 0.55);
-        }
-        b.mesh.position.set(bx, baseY + arcOffset, bz);
-        b.mesh.rotation.x += dt * 7.5;
-        b.mesh.rotation.z += dt * 5.2;
-      }
-
-      // Active Sports Players (Football, Basketball, Volleyball)
-      for (let i = 0; i < animHandles.sportPlayers.length; i++) {
-        const p = animHandles.sportPlayers[i];
-        const px = p.homePos.x + Math.sin(elapsed * p.speed + p.phase) * p.moveAmpX;
-        const pz = p.homePos.z + Math.cos(elapsed * p.speed * 0.85 + p.phase * 1.3) * p.moveAmpZ;
-        const stride = p.speed > 0.1 ? Math.abs(Math.sin(elapsed * 8.5 + p.phase)) * 0.08 : 0;
-        const jumpWave = p.jumpAmp > 0 ? Math.max(0, Math.sin(elapsed * p.jumpSpeed + p.phase)) : 0;
-        const jump = p.jumpAmp > 0 ? Math.pow(jumpWave, 6) * p.jumpAmp : 0;
-
-        p.mesh.position.set(px, p.homePos.y + stride + jump, pz);
-        if (p.faceTarget) {
-          p.mesh.rotation.y = Math.atan2(p.faceTarget.position.x - px, p.faceTarget.position.z - pz);
+      if (!isLateNight) {
+        // Giant Dome 1 Fans (stop in lateNight)
+        for (let i = 0; i < animHandles.fans.length; i++) {
+          animHandles.fans[i].rotation.y += dt * (i % 2 === 0 ? 5.2 : 3.2);
         }
 
-        const swing = Math.sin(elapsed * 8.5 + p.phase);
-        p.legL.rotation.x = -swing * 0.42;
-        p.legR.rotation.x = swing * 0.42;
-
-        if (p.pose === 'gk') {
-          p.armL.rotation.set(-0.3, 0, 0.72 + Math.sin(elapsed * 5 + p.phase) * 0.15);
-          p.armR.rotation.set(-0.3, 0, -0.72 - Math.sin(elapsed * 5 + p.phase) * 0.15);
-        } else if (p.pose === 'volley') {
-          const raise = -0.85 - Math.pow(jumpWave, 4) * 1.55;
-          p.armL.rotation.set(raise, 0, 0.18);
-          p.armR.rotation.set(raise, 0, -0.18);
-        } else if (p.pose === 'basket') {
-          const reach = -1.15 + Math.sin(elapsed * 4.5 + p.phase) * 0.45 - Math.pow(jumpWave, 4) * 0.9;
-          p.armL.rotation.set(reach, 0, 0.2);
-          p.armR.rotation.set(reach - 0.2, 0, -0.2);
-        } else {
-          p.armL.rotation.set(swing * 0.55, 0, 0);
-          p.armR.rotation.set(-swing * 0.55, 0, 0);
+        for (let i = 0; i < animHandles.students.length; i++) {
+          const s = animHandles.students[i];
+          s.mesh.position.y = s.basePos.y + Math.abs(Math.sin(elapsed * 2.8 + s.phase)) * 0.12;
         }
-      }
-
-      // Giant Dome 1 Fans
-      for (let i = 0; i < animHandles.fans.length; i++) {
-        animHandles.fans[i].rotation.y += dt * (i % 2 === 0 ? 5.2 : 3.2);
-      }
-
-      // Cars pulling into West-wall garage bay (drive in -> pause parked -> reverse out)
-      for (let i = 0; i < animHandles.parkingCars.length; i++) {
-        const pc = animHandles.parkingCars[i];
-        const cycle = (elapsed + pc.phase) % pc.cycleSec;
-        const half = pc.cycleSec * 0.5;
-        let u = 0;
-        if (cycle < half * 0.65) {
-          // Pull in smoothly
-          const s = cycle / (half * 0.65);
-          u = s * s * (3 - 2 * s);
-        } else if (cycle < half * 1.35) {
-          // Pause parked inside garage bay
-          u = 1;
-        } else {
-          // Reverse smoothly out to road
-          const s = (cycle - half * 1.35) / (pc.cycleSec - half * 1.35);
-          u = 1 - s * s * (3 - 2 * s);
+        for (let i = 0; i < animHandles.workers.length; i++) {
+          const w = animHandles.workers[i];
+          if (w.mode === 'hammer') {
+            const swing = Math.sin(elapsed * 7.2 + w.phase);
+            w.armR.rotation.set(-0.95 + swing * 0.55, 0, 0);
+            w.armL.rotation.set(-0.45, 0, 0.15);
+            w.torso.rotation.x = 0.18 + swing * 0.08;
+          } else if (w.mode === 'signal') {
+            w.armL.rotation.set(-1.45 + Math.sin(elapsed * 4.0 + w.phase) * 0.45, 0, 0.35);
+            w.armR.rotation.set(-1.45 + Math.cos(elapsed * 4.0 + w.phase) * 0.45, 0, -0.35);
+            w.torso.rotation.x = 0.04;
+          } else {
+            const work = Math.sin(elapsed * 3.4 + w.phase);
+            w.armL.rotation.set(-0.65 + work * 0.28, 0, 0.1);
+            w.armR.rotation.set(-0.65 - work * 0.28, 0, -0.1);
+            w.torso.rotation.x = 0.1 + Math.abs(work) * 0.1;
+          }
         }
-        pc.curve.getPointAt(u, _trackPos);
-        pc.curve.getTangentAt(u, _trackTangent);
-        pc.mesh.position.copy(_trackPos);
-        pc.mesh.rotation.y = Math.atan2(-_trackTangent.z, _trackTangent.x);
-      }
-
-      // Motorcycles riding from main road through Gate 2 into motorcycle garage
-      for (let i = 0; i < animHandles.motorcycleMovers.length; i++) {
-        const mc = animHandles.motorcycleMovers[i];
-        const cycle = (elapsed + mc.phase) % mc.cycleSec;
-        const rideWindow = mc.cycleSec * 0.78;
-        const raw = cycle < rideWindow ? cycle / rideWindow : 1;
-        const u = raw * raw * (3 - 2 * raw);
-        mc.curve.getPointAt(u, _trackPos);
-        mc.curve.getTangentAt(u, _trackTangent);
-        mc.mesh.position.copy(_trackPos);
-        mc.mesh.rotation.y = Math.atan2(_trackTangent.x, _trackTangent.z);
-      }
-
-      // Marching Band 10 members in red uniforms performing in front of Dome 1 Agri-Garden wing
-      for (let i = 0; i < animHandles.marchingPlayers.length; i++) {
-        const mp = animHandles.marchingPlayers[i];
-        const beat = elapsed * 6.4 + mp.phase;
-        mp.torso.rotation.z = Math.sin(beat * 0.5) * 0.06;
-        if (mp.instrument === 'snare' || mp.instrument === 'bass') {
-          const strike = Math.sin(beat * 1.35);
-          mp.armL.rotation.x = -0.82 + strike * 0.36;
-          mp.armR.rotation.x = -0.82 - strike * 0.36;
-        } else if (mp.instrument === 'cymbal') {
-          const clash = Math.abs(Math.sin(beat * 0.9));
-          mp.armL.rotation.set(-1.05, 0, -0.14 + clash * 0.28);
-          mp.armR.rotation.set(-1.05, 0, 0.14 - clash * 0.28);
-        } else {
-          const sway = Math.sin(beat * 0.75) * 0.09;
-          mp.torso.rotation.x = Math.sin(beat * 0.75) * 0.05;
-          mp.armL.rotation.x = -1.1 + sway;
-          mp.armR.rotation.x = -1.1 + sway;
-        }
-      }
-
-      // Sports Day cheering stand spectators (seated cheering + dancing cheerleaders)
-      for (let i = 0; i < animHandles.cheerSpecs.length; i++) {
-        const cs = animHandles.cheerSpecs[i];
-        const t = elapsed * 5.6 + cs.phase;
-        if (cs.mode === 'sit-cheer') {
-          const wave = Math.sin(t);
-          const sway = Math.sin(t * 0.5);
-          cs.torso.rotation.x = 0.08 + Math.abs(wave) * 0.14;
-          cs.torso.rotation.z = sway * 0.12;
-          cs.armL.rotation.set(-2.15 + wave * 0.55, 0, 0.35 + sway * 0.18);
-          cs.armR.rotation.set(-2.15 - wave * 0.45, 0, -0.35 + sway * 0.18);
-          cs.legL.rotation.x = Math.sin(t * 0.5) * 0.08;
-          cs.legR.rotation.x = -Math.sin(t * 0.5) * 0.08;
-        } else {
-          const bounce = Math.abs(Math.sin(t * 1.15));
-          const groove = Math.sin(t * 0.58);
-          cs.group.position.set(
-            cs.basePos.x + groove * 0.16,
-            cs.basePos.y + bounce * 0.16,
-            cs.basePos.z
+        for (let i = 0; i < animHandles.trackMovers.length; i++) {
+          const m = animHandles.trackMovers[i];
+          m.t = (m.t + m.speed * dt) % 1;
+          m.curve.getPointAt(m.t, _trackPos);
+          m.curve.getTangentAt(m.t, _trackTangent);
+          m.mesh.position.set(
+            _trackPos.x,
+            m.baseY + (m.bounceAmp > 0 ? Math.abs(Math.sin(elapsed * 9.5 + i)) * m.bounceAmp : 0),
+            _trackPos.z
           );
-          cs.torso.rotation.z = groove * 0.18;
-          cs.torso.rotation.y = Math.sin(t * 0.85) * 0.22;
-          cs.armL.rotation.set(-1.95 + Math.sin(t * 1.15) * 0.75, 0, 0.42 + groove * 0.32);
-          cs.armR.rotation.set(-1.95 - Math.sin(t * 1.15) * 0.75, 0, -0.42 + groove * 0.32);
-          cs.legL.rotation.x = groove * 0.32;
-          cs.legR.rotation.x = -groove * 0.32;
+          m.mesh.rotation.y = Math.atan2(_trackTangent.x, _trackTangent.z);
         }
-      }
 
-      // Floor 2 Industrial Building Thai Classical Music Ensemble (Ranad, Khong Wong, Drum, Flute)
-      for (let i = 0; i < animHandles.thaiMusicians.length; i++) {
-        const tm = animHandles.thaiMusicians[i];
-        const beat = elapsed * 6.8 + tm.phase;
-        if (tm.instrument === 'ranad') {
-          const strike = Math.sin(beat * 1.35);
-          tm.armL.rotation.set(-0.85 + strike * 0.42, 0, 0.12);
-          tm.armR.rotation.set(-0.85 - strike * 0.42, 0, -0.12);
-          tm.torso.rotation.z = Math.sin(beat * 0.35) * 0.08;
-        } else if (tm.instrument === 'khong') {
-          const sweep = Math.sin(beat * 0.9);
-          tm.armL.rotation.set(-0.78 + Math.cos(beat) * 0.32, 0, 0.25 + sweep * 0.18);
-          tm.armR.rotation.set(-0.78 - Math.cos(beat) * 0.32, 0, -0.25 + sweep * 0.18);
-          tm.torso.rotation.y = sweep * 0.24;
-        } else if (tm.instrument === 'drum') {
-          const hit = Math.sin(beat * 1.1);
-          tm.armL.rotation.set(-0.92 + hit * 0.48, 0, 0.18);
-          tm.armR.rotation.set(-0.92 - hit * 0.48, 0, -0.18);
-          tm.torso.rotation.x = 0.08 + Math.abs(hit) * 0.08;
-        } else {
-          const sway = Math.sin(beat * 0.42);
-          tm.armL.rotation.set(-1.18, 0, 0.28 + sway * 0.06);
-          tm.armR.rotation.set(-1.25, 0, -0.24 + sway * 0.06);
-          tm.torso.rotation.z = sway * 0.1;
-          tm.torso.rotation.x = Math.sin(beat * 0.8) * 0.05;
+        // Active Sports Balls (Football, Basketballs, Volleyballs)
+        for (let i = 0; i < animHandles.sportBalls.length; i++) {
+          const b = animHandles.sportBalls[i];
+          const wps = b.waypoints;
+          const len = wps.length;
+          b.progress = (b.progress + b.speed * dt) % len;
+          const idx = Math.floor(b.progress);
+          const nextIdx = (idx + 1) % len;
+          const u = b.progress - idx;
+          const a = wps[idx];
+          const c = wps[nextIdx];
+
+          const bx = a[0] + (c[0] - a[0]) * u;
+          const bz = a[2] + (c[2] - a[2]) * u;
+          const baseY = a[1] + (c[1] - a[1]) * u;
+          let arcOffset = 4 * u * (1 - u) * b.arcHeight;
+          if (b.mode === 'rally' && b.sport === 'basketball' && a[1] < 1.5 && c[1] < 1.5) {
+            arcOffset = Math.abs(Math.sin(u * Math.PI * 2)) * (b.arcHeight * 0.55);
+          }
+          b.mesh.position.set(bx, baseY + arcOffset, bz);
+          b.mesh.rotation.x += dt * 7.5;
+          b.mesh.rotation.z += dt * 5.2;
         }
-      }
 
-      // Indoor Building Actors (Dance studio, Art kids, Teachers, Office staff, Computer students)
-      for (let i = 0; i < animHandles.indoorActors.length; i++) {
-        const actor = animHandles.indoorActors[i];
-        const t = elapsed * 4.5 + actor.phase;
-        if (actor.mode === 'dance') {
-          const wave = Math.sin(t * 0.72);
-          actor.torso.rotation.z = wave * 0.14;
-          actor.torso.rotation.y = Math.cos(t * 0.45) * 0.16;
-          actor.armL.rotation.set(-1.35 + wave * 0.38, 0, 0.45 + wave * 0.28);
-          actor.armR.rotation.set(-1.35 - wave * 0.38, 0, -0.45 + wave * 0.28);
-        } else if (actor.mode === 'paint') {
-          const stroke = Math.sin(t * 1.15);
-          actor.armR.rotation.set(-0.95 + stroke * 0.35, 0, -0.15 + Math.cos(t * 0.7) * 0.2);
-          actor.armL.rotation.set(-0.35, 0, 0.15);
-          actor.torso.rotation.x = 0.08 + Math.abs(stroke) * 0.04;
-        } else if (actor.mode === 'teach') {
-          const gest = Math.sin(t * 0.8);
-          actor.armR.rotation.set(-1.05 + gest * 0.45, 0, -0.22);
-          actor.armL.rotation.set(-0.4, 0, 0.12);
-          actor.torso.rotation.y = gest * 0.22;
-        } else if (actor.mode === 'type') {
-          const tap = Math.sin(t * 2.2);
-          actor.armL.rotation.set(-0.72 + tap * 0.16, 0, 0.08);
-          actor.armR.rotation.set(-0.72 - tap * 0.16, 0, -0.08);
-          actor.torso.rotation.x = 0.08;
-        } else {
-          const work = Math.sin(t * 0.9);
-          actor.armL.rotation.set(-0.62 + work * 0.14, 0, 0.1);
-          actor.armR.rotation.set(-0.62 - work * 0.14, 0, -0.1);
-          actor.torso.rotation.x = 0.06;
+        // Active Sports Players (Football, Basketball, Volleyball)
+        for (let i = 0; i < animHandles.sportPlayers.length; i++) {
+          const p = animHandles.sportPlayers[i];
+          const px = p.homePos.x + Math.sin(elapsed * p.speed + p.phase) * p.moveAmpX;
+          const pz = p.homePos.z + Math.cos(elapsed * p.speed * 0.85 + p.phase * 1.3) * p.moveAmpZ;
+          const stride = p.speed > 0.1 ? Math.abs(Math.sin(elapsed * 8.5 + p.phase)) * 0.08 : 0;
+          const jumpWave = p.jumpAmp > 0 ? Math.max(0, Math.sin(elapsed * p.jumpSpeed + p.phase)) : 0;
+          const jump = p.jumpAmp > 0 ? Math.pow(jumpWave, 6) * p.jumpAmp : 0;
+
+          p.mesh.position.set(px, p.homePos.y + stride + jump, pz);
+          if (p.faceTarget) {
+            p.mesh.rotation.y = Math.atan2(p.faceTarget.position.x - px, p.faceTarget.position.z - pz);
+          }
+
+          const swing = Math.sin(elapsed * 8.5 + p.phase);
+          p.legL.rotation.x = -swing * 0.42;
+          p.legR.rotation.x = swing * 0.42;
+
+          if (p.pose === 'gk') {
+            p.armL.rotation.set(-0.3, 0, 0.72 + Math.sin(elapsed * 5 + p.phase) * 0.15);
+            p.armR.rotation.set(-0.3, 0, -0.72 - Math.sin(elapsed * 5 + p.phase) * 0.15);
+          } else if (p.pose === 'volley') {
+            const raise = -0.85 - Math.pow(jumpWave, 4) * 1.55;
+            p.armL.rotation.set(raise, 0, 0.18);
+            p.armR.rotation.set(raise, 0, -0.18);
+          } else if (p.pose === 'basket') {
+            const reach = -1.15 + Math.sin(elapsed * 4.5 + p.phase) * 0.45 - Math.pow(jumpWave, 4) * 0.9;
+            p.armL.rotation.set(reach, 0, 0.2);
+            p.armR.rotation.set(reach - 0.2, 0, -0.2);
+          } else {
+            p.armL.rotation.set(swing * 0.55, 0, 0);
+            p.armR.rotation.set(-swing * 0.55, 0, 0);
+          }
+        }
+
+        // Cars pulling into West-wall garage bay (drive in -> pause parked -> reverse out)
+        for (let i = 0; i < animHandles.parkingCars.length; i++) {
+          const pc = animHandles.parkingCars[i];
+          const cycle = (elapsed + pc.phase) % pc.cycleSec;
+          const half = pc.cycleSec * 0.5;
+          let u = 0;
+          if (cycle < half * 0.65) {
+            const s = cycle / (half * 0.65);
+            u = s * s * (3 - 2 * s);
+          } else if (cycle < half * 1.35) {
+            u = 1;
+          } else {
+            const s = (cycle - half * 1.35) / (pc.cycleSec - half * 1.35);
+            u = 1 - s * s * (3 - 2 * s);
+          }
+          pc.curve.getPointAt(u, _trackPos);
+          pc.curve.getTangentAt(u, _trackTangent);
+          pc.mesh.position.copy(_trackPos);
+          pc.mesh.rotation.y = Math.atan2(-_trackTangent.z, _trackTangent.x);
+        }
+
+        // Motorcycles riding from main road through Gate 2 into motorcycle garage
+        for (let i = 0; i < animHandles.motorcycleMovers.length; i++) {
+          const mc = animHandles.motorcycleMovers[i];
+          const cycle = (elapsed + mc.phase) % mc.cycleSec;
+          const rideWindow = mc.cycleSec * 0.78;
+          const raw = cycle < rideWindow ? cycle / rideWindow : 1;
+          const u = raw * raw * (3 - 2 * raw);
+          mc.curve.getPointAt(u, _trackPos);
+          mc.curve.getTangentAt(u, _trackTangent);
+          mc.mesh.position.copy(_trackPos);
+          mc.mesh.rotation.y = Math.atan2(_trackTangent.x, _trackTangent.z);
+        }
+
+        // Marching Band 10 members in red uniforms & cheering stand spectators (hidden at night/lateNight)
+        if (curMode !== 'night') {
+          for (let i = 0; i < animHandles.marchingPlayers.length; i++) {
+            const mp = animHandles.marchingPlayers[i];
+            const beat = elapsed * 6.4 + mp.phase;
+            mp.torso.rotation.z = Math.sin(beat * 0.5) * 0.06;
+            if (mp.instrument === 'snare' || mp.instrument === 'bass') {
+              const strike = Math.sin(beat * 1.35);
+              mp.armL.rotation.x = -0.82 + strike * 0.36;
+              mp.armR.rotation.x = -0.82 - strike * 0.36;
+            } else if (mp.instrument === 'cymbal') {
+              const clash = Math.abs(Math.sin(beat * 0.9));
+              mp.armL.rotation.set(-1.05, 0, -0.14 + clash * 0.28);
+              mp.armR.rotation.set(-1.05, 0, 0.14 - clash * 0.28);
+            } else {
+              const sway = Math.sin(beat * 0.75) * 0.09;
+              mp.torso.rotation.x = Math.sin(beat * 0.75) * 0.05;
+              mp.armL.rotation.x = -1.1 + sway;
+              mp.armR.rotation.x = -1.1 + sway;
+            }
+          }
+
+          for (let i = 0; i < animHandles.cheerSpecs.length; i++) {
+            const cs = animHandles.cheerSpecs[i];
+            const t = elapsed * 5.6 + cs.phase;
+            if (cs.mode === 'sit-cheer') {
+              const wave = Math.sin(t);
+              const sway = Math.sin(t * 0.5);
+              cs.torso.rotation.x = 0.08 + Math.abs(wave) * 0.14;
+              cs.torso.rotation.z = sway * 0.12;
+              cs.armL.rotation.set(-2.15 + wave * 0.55, 0, 0.35 + sway * 0.18);
+              cs.armR.rotation.set(-2.15 - wave * 0.45, 0, -0.35 + sway * 0.18);
+              cs.legL.rotation.x = Math.sin(t * 0.5) * 0.08;
+              cs.legR.rotation.x = -Math.sin(t * 0.5) * 0.08;
+            } else {
+              const bounce = Math.abs(Math.sin(t * 1.15));
+              const groove = Math.sin(t * 0.58);
+              cs.group.position.set(
+                cs.basePos.x + groove * 0.16,
+                cs.basePos.y + bounce * 0.16,
+                cs.basePos.z
+              );
+              cs.torso.rotation.z = groove * 0.18;
+              cs.torso.rotation.y = Math.sin(t * 0.85) * 0.22;
+              cs.armL.rotation.set(-1.95 + Math.sin(t * 1.15) * 0.75, 0, 0.42 + groove * 0.32);
+              cs.armR.rotation.set(-1.95 - Math.sin(t * 1.15) * 0.75, 0, -0.42 + groove * 0.32);
+              cs.legL.rotation.x = groove * 0.32;
+              cs.legR.rotation.x = -groove * 0.32;
+            }
+          }
+        }
+
+        // Floor 2 Industrial Building Thai Classical Music Ensemble (Ranad, Khong Wong, Drum, Flute)
+        for (let i = 0; i < animHandles.thaiMusicians.length; i++) {
+          const tm = animHandles.thaiMusicians[i];
+          const beat = elapsed * 6.8 + tm.phase;
+          if (tm.instrument === 'ranad') {
+            const strike = Math.sin(beat * 1.35);
+            tm.armL.rotation.set(-0.85 + strike * 0.42, 0, 0.12);
+            tm.armR.rotation.set(-0.85 - strike * 0.42, 0, -0.12);
+            tm.torso.rotation.z = Math.sin(beat * 0.35) * 0.08;
+          } else if (tm.instrument === 'khong') {
+            const sweep = Math.sin(beat * 0.9);
+            tm.armL.rotation.set(-0.78 + Math.cos(beat) * 0.32, 0, 0.25 + sweep * 0.18);
+            tm.armR.rotation.set(-0.78 - Math.cos(beat) * 0.32, 0, -0.25 + sweep * 0.18);
+            tm.torso.rotation.y = sweep * 0.24;
+          } else if (tm.instrument === 'drum') {
+            const hit = Math.sin(beat * 1.1);
+            tm.armL.rotation.set(-0.92 + hit * 0.48, 0, 0.18);
+            tm.armR.rotation.set(-0.92 - hit * 0.48, 0, -0.18);
+            tm.torso.rotation.x = 0.08 + Math.abs(hit) * 0.08;
+          } else {
+            const sway = Math.sin(beat * 0.42);
+            tm.armL.rotation.set(-1.18, 0, 0.28 + sway * 0.06);
+            tm.armR.rotation.set(-1.25, 0, -0.24 + sway * 0.06);
+            tm.torso.rotation.z = sway * 0.1;
+            tm.torso.rotation.x = Math.sin(beat * 0.8) * 0.05;
+          }
+        }
+
+        // Indoor Building Actors (Dance studio, Art kids, Teachers, Office staff, Computer students)
+        for (let i = 0; i < animHandles.indoorActors.length; i++) {
+          const actor = animHandles.indoorActors[i];
+          const t = elapsed * 4.5 + actor.phase;
+          if (actor.mode === 'dance') {
+            const wave = Math.sin(t * 0.72);
+            actor.torso.rotation.z = wave * 0.14;
+            actor.torso.rotation.y = Math.cos(t * 0.45) * 0.16;
+            actor.armL.rotation.set(-1.35 + wave * 0.38, 0, 0.45 + wave * 0.28);
+            actor.armR.rotation.set(-1.35 - wave * 0.38, 0, -0.45 + wave * 0.28);
+          } else if (actor.mode === 'paint') {
+            const stroke = Math.sin(t * 1.15);
+            actor.armR.rotation.set(-0.95 + stroke * 0.35, 0, -0.15 + Math.cos(t * 0.7) * 0.2);
+            actor.armL.rotation.set(-0.35, 0, 0.15);
+            actor.torso.rotation.x = 0.08 + Math.abs(stroke) * 0.04;
+          } else if (actor.mode === 'teach') {
+            const gest = Math.sin(t * 0.8);
+            actor.armR.rotation.set(-1.05 + gest * 0.45, 0, -0.22);
+            actor.armL.rotation.set(-0.4, 0, 0.12);
+            actor.torso.rotation.y = gest * 0.22;
+          } else if (actor.mode === 'type') {
+            const tap = Math.sin(t * 2.2);
+            actor.armL.rotation.set(-0.72 + tap * 0.16, 0, 0.08);
+            actor.armR.rotation.set(-0.72 - tap * 0.16, 0, -0.08);
+            actor.torso.rotation.x = 0.08;
+          } else {
+            const work = Math.sin(t * 0.9);
+            actor.armL.rotation.set(-0.62 + work * 0.14, 0, 0.1);
+            actor.armR.rotation.set(-0.62 - work * 0.14, 0, -0.1);
+            actor.torso.rotation.x = 0.06;
+          }
         }
       }
 
