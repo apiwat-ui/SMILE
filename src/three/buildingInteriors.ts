@@ -599,39 +599,39 @@ export function buildBuilding4Interior(
   handles: InteriorHandles
 ) {
   const batch = new InteriorBatch();
-  const w = 32;
+  const w = 42;
   const d = 8.5;
   const fh = 3.1;
 
   // --- ชั้น 1: ห้องเรียน 5 ห้อง (โต๊ะเรียน+ทีวี) + ห้องขวาสุดเป็นห้องหมวดคณิตศาสตร์ (6 bays) ---
   const y1 = 0.5 + 0.24;
-  const bayW1 = w / 6; // 5.33m
+  const bayW1 = w / 6; // 7.0m
   for (let i = 1; i < 6; i++) {
     addPartition(batch, mats, -w / 2 + i * bayW1, y1, d, fh - 0.3);
   }
   for (let bay = 0; bay < 5; bay++) {
     const cx = -w / 2 + (bay + 0.5) * bayW1;
-    buildStandardClassroom(batch, mats, cx, y1, bayW1 - 0.35, d, { withStudents: false, cols: 2, rows: 2 });
+    buildStandardClassroom(batch, mats, cx, y1, bayW1 - 0.35, d, { withStudents: false, cols: 3, rows: 2 });
   }
   // Bay 5 (ขวาสุด): ห้องหมวดคณิตศาสตร์
   const mathX = -w / 2 + 5.5 * bayW1;
   for (let row = 0; row < 2; row++) {
     for (let col = 0; col < 2; col++) {
-      addOfficeDesk(batch, mats, mathX - 0.9 + col * 1.8, y1, -1.4 + row * 2.4, 0, true);
+      addOfficeDesk(batch, mats, mathX - 1.1 + col * 2.2, y1, -1.4 + row * 2.4, 0, true);
     }
   }
-  batch.addBox('chalkboard', mats.chalkboardMat, mathX, y1 + 1.65, -d / 2 + 0.32, 3.0, 1.05, 0.08);
+  batch.addBox('chalkboard', mats.chalkboardMat, mathX, y1 + 1.65, -d / 2 + 0.32, 3.4, 1.05, 0.08);
 
-  // --- ชั้น 2: ห้องซ้ายสุดเป็นห้องหมวดคอมพิวเตอร์ + ห้องเรียนคอมพิวเตอร์ 7 ห้อง (มีนักเรียนเล่นคอมพิวเตอร์) (8 bays total) ---
+  // --- ชั้น 2: ห้องซ้ายสุดเป็นห้องหมวดคอมพิวเตอร์ + ห้องเรียนคอมพิวเตอร์ 7 ห้อง (ไม่มีคน) (8 bays total) ---
   const y2 = 0.5 + fh + 0.24;
-  const bayW2 = w / 8; // 4.0m
+  const bayW2 = w / 8; // 5.25m
   for (let i = 1; i < 8; i++) {
     addPartition(batch, mats, -w / 2 + i * bayW2, y2, d, fh - 0.3);
   }
   // Bay 0 (ซ้ายสุด): ห้องหมวดคอมพิวเตอร์
   const compDeptX = -w / 2 + bayW2 * 0.5;
-  addOfficeDesk(batch, mats, compDeptX - 0.7, y2, -1.2, 0, true, mats.steelBlue);
-  addOfficeDesk(batch, mats, compDeptX + 0.7, y2, -1.2, 0, true, mats.steelBlue);
+  addOfficeDesk(batch, mats, compDeptX - 0.9, y2, -1.2, 0, true, mats.steelBlue);
+  addOfficeDesk(batch, mats, compDeptX + 0.9, y2, -1.2, 0, true, mats.steelBlue);
   addOfficeDesk(batch, mats, compDeptX, y2, 1.2, 0, true, mats.steelBlue);
 
   // Bays 1..7 (7 Computer Labs): glowing PC monitors (ไม่มีคน)

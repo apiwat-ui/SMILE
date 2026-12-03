@@ -130,10 +130,80 @@ function makeCanvasTexture(
   return tex;
 }
 
+// Render text on an oversized scratch canvas, measure the actual painted glyph bounds,
+// and blit horizontally centered on targetCenterX so Thai text never shifts left on mobile.
+function drawPixelCenteredText(
+  ctx: CanvasRenderingContext2D,
+  targetW: number,
+  targetH: number,
+  text: string,
+  targetCenterX: number,
+  baselineY: number,
+  font: string,
+  fillStyle: string,
+  paddingX = 16
+) {
+  const scratchW = Math.max(targetW * 2, 1024);
+  const scratch = document.createElement('canvas');
+  scratch.width = scratchW;
+  scratch.height = targetH;
+  const sCtx = scratch.getContext('2d');
+  if (!sCtx) {
+    ctx.save();
+    ctx.direction = 'ltr';
+    ctx.textAlign = 'center';
+    ctx.font = font;
+    ctx.fillStyle = fillStyle;
+    ctx.fillText(text, targetCenterX, baselineY);
+    ctx.restore();
+    return;
+  }
+
+  sCtx.direction = 'ltr';
+  sCtx.textAlign = 'center';
+  sCtx.textBaseline = 'alphabetic';
+  sCtx.font = font;
+  sCtx.fillStyle = fillStyle;
+  sCtx.fillText(text, scratchW / 2, baselineY);
+
+  const img = sCtx.getImageData(0, 0, scratchW, targetH).data;
+  let minX = scratchW;
+  let maxX = -1;
+  for (let y = 0; y < targetH; y++) {
+    const rowOff = y * scratchW * 4;
+    for (let x = 0; x < scratchW; x++) {
+      if (img[rowOff + x * 4 + 3] > 8) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+    }
+  }
+
+  if (maxX < minX) {
+    ctx.save();
+    ctx.direction = 'ltr';
+    ctx.textAlign = 'center';
+    ctx.font = font;
+    ctx.fillStyle = fillStyle;
+    ctx.fillText(text, targetCenterX, baselineY);
+    ctx.restore();
+    return;
+  }
+
+  const glyphW = maxX - minX + 1;
+  const maxAllowedW = Math.max(40, targetW - paddingX * 2);
+  const scaleX = glyphW > maxAllowedW ? maxAllowedW / glyphW : 1;
+  const drawW = glyphW * scaleX;
+  const destX = targetCenterX - drawW / 2;
+  ctx.drawImage(scratch, minX, 0, glyphW, targetH, destX, 0, drawW, targetH);
+}
+
 export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMaterials {
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const materials: THREE.Material[] = [];
   const textures: THREE.Texture[] = [];
+  const fontRedrawTasks: Array<() => void> = [];
+  let isDisposed = false;
 
   const matCache = new Map<number, THREE.MeshStandardMaterial>();
   const regMat = <T extends THREE.Material>(m: T): T => {
@@ -143,6 +213,23 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
   const regTex = (t: THREE.CanvasTexture): THREE.CanvasTexture => {
     textures.push(t);
     return t;
+  };
+  const makeFontAwareCanvasTexture = (
+    width: number,
+    height: number,
+    draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void
+  ): THREE.CanvasTexture => {
+    const tex = regTex(makeCanvasTexture(width, height, draw, maxAniso));
+    fontRedrawTasks.push(() => {
+      if (isDisposed) return;
+      const canvas = tex.image as HTMLCanvasElement;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.clearRect(0, 0, width, height);
+      draw(ctx, width, height);
+      tex.needsUpdate = true;
+    });
+    return tex;
   };
 
   const getColorMat = (hex: number): THREE.MeshStandardMaterial => {
@@ -271,65 +358,73 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
     )
   );
 
-  // School sign texture
-  const schoolSignTex = regTex(
-    makeCanvasTexture(
-      512,
-      192,
-      (ctx, w, h) => {
-        ctx.fillStyle = '#141923';
-        ctx.fillRect(0, 0, w, h);
-        ctx.strokeStyle = '#eab308';
-        ctx.lineWidth = 6;
-        ctx.strokeRect(8, 8, w - 16, h - 16);
-        ctx.fillStyle = '#facc15';
-        ctx.textAlign = 'center';
-        ctx.font = 'bold 54px "Noto Sans Thai", sans-serif';
-        ctx.fillText('โรงเรียนนางรอง', w / 2, 92);
-        ctx.fillStyle = '#fde68a';
-        ctx.font = '600 24px "Plus Jakarta Sans", sans-serif';
-        ctx.fillText('NANGRONG SCHOOL', w / 2, 138);
-      },
-      maxAniso
-    )
-  );
+  // School sign texture (main front gate sign — exact pixel-centered text across desktop & mobile)
+  const schoolSignTex = makeFontAwareCanvasTexture(512, 192, (ctx, w, h) => {
+    ctx.fillStyle = '#141923';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#eab308';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+    drawPixelCenteredText(
+      ctx,
+      w,
+      h,
+      'โรงเรียนนางรอง',
+      w / 2,
+      92,
+      'bold 54px "Noto Sans Thai", sans-serif',
+      '#facc15',
+      22
+    );
+    drawPixelCenteredText(
+      ctx,
+      w,
+      h,
+      'NANGRONG SCHOOL',
+      w / 2,
+      138,
+      '600 24px "Plus Jakarta Sans", sans-serif',
+      '#fde68a',
+      22
+    );
+  });
 
   // Dome 2 Fascia
-  const dome2Tex = regTex(
-    makeCanvasTexture(
-      1024,
-      128,
-      (ctx, w, h) => {
-        ctx.fillStyle = '#1d4ed8';
-        ctx.fillRect(0, 0, w, h);
-        ctx.fillStyle = '#eff6ff';
-        ctx.textAlign = 'center';
-        ctx.font = 'bold 42px "Noto Sans Thai", sans-serif';
-        ctx.fillText('โรงเรียนรางวัลพระราชทาน ประจำปีพุทธศักราช ๒๕๖๕', w / 2, 78);
-      },
-      maxAniso
-    )
-  );
+  const dome2Tex = makeFontAwareCanvasTexture(1024, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#1d4ed8';
+    ctx.fillRect(0, 0, w, h);
+    drawPixelCenteredText(
+      ctx,
+      w,
+      h,
+      'โรงเรียนรางวัลพระราชทาน ประจำปีพุทธศักราช ๒๕๖๕',
+      w / 2,
+      78,
+      'bold 42px "Noto Sans Thai", sans-serif',
+      '#eff6ff',
+      24
+    );
+  });
 
-  // Building 5 sign (สีน้ำเงิน ตัวอักษรสีขาว)
-  const bldg5Tex = regTex(
-    makeCanvasTexture(
-      512,
-      128,
-      (ctx, w, h) => {
-        ctx.fillStyle = '#1d4ed8';
-        ctx.fillRect(0, 0, w, h);
-        ctx.strokeStyle = '#93c5fd';
-        ctx.lineWidth = 6;
-        ctx.strokeRect(5, 5, w - 10, h - 10);
-        ctx.fillStyle = '#ffffff';
-        ctx.textAlign = 'center';
-        ctx.font = 'bold 52px "Noto Sans Thai", sans-serif';
-        ctx.fillText('โรงเรียนนางรอง', w / 2, 82);
-      },
-      maxAniso
-    )
-  );
+  // Building 5 sign (สีน้ำเงิน ตัวอักษรสีขาว — ชั้น 7 และด้านขวา)
+  const bldg5Tex = makeFontAwareCanvasTexture(512, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#1d4ed8';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#93c5fd';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(5, 5, w - 10, h - 10);
+    drawPixelCenteredText(
+      ctx,
+      w,
+      h,
+      'โรงเรียนนางรอง',
+      w / 2,
+      82,
+      'bold 52px "Noto Sans Thai", sans-serif',
+      '#ffffff',
+      20
+    );
+  });
 
   // Circular GANAENG Café sign texture (matching uploaded photos: cream disc, dark ring, dome cup, house & flowers)
   const ganaengRoundSignTex = regTex(
@@ -1122,28 +1217,36 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
     ctx.strokeRect(8, 8, w - 16, h - 16);
   };
 
-  // Gate 2 sign texture ("โรงเรียนนางรอง")
-  const gate2SignTex = regTex(
-    makeCanvasTexture(
-      512,
-      144,
-      (ctx, w, h) => {
-        ctx.fillStyle = '#141923';
-        ctx.fillRect(0, 0, w, h);
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 7;
-        ctx.strokeRect(7, 7, w - 14, h - 14);
-        ctx.fillStyle = '#fde047';
-        ctx.textAlign = 'center';
-        ctx.font = 'bold 54px "Noto Sans Thai", sans-serif';
-        ctx.fillText('โรงเรียนนางรอง', w / 2, 82);
-        ctx.fillStyle = '#e2e8f0';
-        ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
-        ctx.fillText('NANGRONG SCHOOL · GATE 2', w / 2, 120);
-      },
-      maxAniso
-    )
-  );
+  // Gate 2 sign texture ("โรงเรียนนางรอง" — exact pixel-centered text across desktop & mobile)
+  const gate2SignTex = makeFontAwareCanvasTexture(512, 144, (ctx, w, h) => {
+    ctx.fillStyle = '#141923';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 7;
+    ctx.strokeRect(7, 7, w - 14, h - 14);
+    drawPixelCenteredText(
+      ctx,
+      w,
+      h,
+      'โรงเรียนนางรอง',
+      w / 2,
+      82,
+      'bold 54px "Noto Sans Thai", sans-serif',
+      '#fde047',
+      20
+    );
+    drawPixelCenteredText(
+      ctx,
+      w,
+      h,
+      'NANGRONG SCHOOL · GATE 2',
+      w / 2,
+      120,
+      '600 22px "Plus Jakarta Sans", sans-serif',
+      '#e2e8f0',
+      20
+    );
+  });
 
   // TV screen texture (CCTV / Scan monitor UI)
   const tvScreenTex = regTex(
@@ -1333,6 +1436,22 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
     schoolLogoBadgeTex.needsUpdate = true;
   };
   logoImg.src = '/assets/aistudio/____________________95e9c395.png';
+
+  // Redraw sign textures once web fonts (Noto Sans Thai / Plus Jakarta Sans) finish loading on mobile
+  if (typeof document !== 'undefined' && document.fonts) {
+    Promise.allSettled([
+      document.fonts.load('700 54px "Noto Sans Thai"'),
+      document.fonts.load('700 52px "Noto Sans Thai"'),
+      document.fonts.load('600 24px "Plus Jakarta Sans"'),
+      document.fonts.load('600 22px "Plus Jakarta Sans"'),
+      document.fonts.ready,
+    ]).then(() => {
+      if (isDisposed) return;
+      for (const redraw of fontRedrawTasks) {
+        redraw();
+      }
+    });
+  }
 
   return {
     grassCampus: std({ color: 0x7fd163, roughness: 0.92, metalness: 0.0 }),
@@ -2031,6 +2150,7 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
 
     getColorMat,
     disposeAll: () => {
+      isDisposed = true;
       materials.forEach((m) => m.dispose());
       textures.forEach((t) => t.dispose());
     },

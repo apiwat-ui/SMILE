@@ -1370,8 +1370,8 @@ export function buildNangrongCampus(
   addBlackCampusRoad(-4.0, -20.2, 30.5, 3.4);
   // หน้าอาคาร 3 เป็นถนนดำ (ขยับถอยตามอาคาร 3 แนวเดียวกับห้องแนะแนว)
   addBlackCampusRoad(-4.0, -46.5, 30.5, 3.6);
-  // หน้าอาคาร 4 (แนวเดียวกับบ้านพักครูจีน) เป็นถนนดำ
-  addBlackCampusRoad(-4.0, -76.2, 30.5, 4.6);
+  // หน้าอาคาร 4 (แนวเดียวกับบ้านพักครูจีน เชื่อมต่อกันต่อเนื่อง) เป็นถนนดำ
+  addBlackCampusRoad(-9.0, -76.2, 40.5, 4.6);
   // หน้าห้องสภา ธนาคารโรงเรียน ศูนย์บริสโตน เป็นถนนดำ
   addBlackCampusRoad(-40.5, -32.5, 31.5, 4.6);
   // หน้าห้องพยาบาล ห้องแนะแนว เป็นถนนดำ
@@ -2724,10 +2724,10 @@ export function buildNangrongCampus(
     scene.add(b3);
   }
 
-  // 3.7 อาคาร 4 (ตึกคอมพิวเตอร์ 3 ชั้น สีฟ้าอ่อน — ชั้น 1 คณิตฯ+5ห้อง, ชั้น 2 หมวดคอม+7ห้องคอม, ชั้น 3 5ห้อง)
+  // 3.7 อาคาร 4 (ตึกคอมพิวเตอร์ 3 ชั้น สีฟ้าอ่อน — ขยายความยาวชิดบ้านพักครูจีน)
   {
     const b4 = createSchoolBuilding({
-      width: 32,
+      width: 42,
       depth: 8.5,
       floors: 3,
       floorHeight: 3.1,
@@ -2739,7 +2739,7 @@ export function buildNangrongCampus(
       showcase: true,
     });
     buildBuilding4Interior(b4, mats, handles);
-    b4.position.set(-4, 0, -84.5);
+    b4.position.set(-9, 0, -84.5);
     enableShadows(b4);
     tagClickable(b4, 'building-4', handles);
     scene.add(b4);
@@ -5648,8 +5648,8 @@ export function buildNangrongCampus(
       }
     }
 
-    // 2 Giant Industrial Fans on Dome 1 (พัดลมขนาดใหญ่ 2 ตัว ด้านบนโดมเข้าแถว 1 - ยกสูงขึ้น)
-    for (const fz of [-8.0, 8.0]) {
+    // 3 Giant Industrial Fans on Dome 1 (พัดลมขนาดใหญ่ 3 ตัว ด้านบนโดมเข้าแถว 1 - ยกสูงขึ้น)
+    for (const fz of [-12.0, 0, 12.0]) {
       // 1) Giant roof-mounted exhaust fan raised higher on a cylindrical riser neck
       const riserNeck = new THREE.Mesh(
         new THREE.CylinderGeometry(2.2, 2.6, 1.0, 14),
@@ -5751,7 +5751,7 @@ export function buildNangrongCampus(
     ) => {
       const mg = new THREE.Group();
       mg.position.set(x, 0.18, z);
-      mg.rotation.y = Math.PI; // Face neatly outward toward Agri-Garden (-Z)
+      mg.rotation.y = 0; // Face neatly toward Dome 1 (+Z)
 
       // Neat dark trousers with red side stripes + white marching shoes
       for (const lx of [-0.14, 0.14]) {
@@ -5895,20 +5895,20 @@ export function buildNangrongCampus(
       });
     };
 
-    // Orderly 2 rows x 5 columns = 10 marching band musicians standing in front of Dome 1 Agri-Garden wing
+    // Orderly 2 rows x 5 columns = 10 marching band musicians facing toward Dome 1 (+Z)
     const formation: [number, number, 'trumpet' | 'cymbal' | 'horn' | 'snare' | 'bass' | 'tuba'][] = [
-      // Front row (5) facing Agri-Garden (-Z)
-      [-5.6, -1.35, 'trumpet'],
-      [-2.8, -1.35, 'trumpet'],
-      [0.0, -1.35, 'cymbal'],
-      [2.8, -1.35, 'trumpet'],
-      [5.6, -1.35, 'horn'],
-      // Back row (5) neatly aligned right behind
-      [-5.6, 1.35, 'snare'],
-      [-2.8, 1.35, 'bass'],
-      [0.0, 1.35, 'bass'],
-      [2.8, 1.35, 'snare'],
-      [5.6, 1.35, 'tuba'],
+      // Front row (5) closest to Dome 1 (+Z) facing Dome 1
+      [-5.6, 1.35, 'trumpet'],
+      [-2.8, 1.35, 'trumpet'],
+      [0.0, 1.35, 'cymbal'],
+      [2.8, 1.35, 'trumpet'],
+      [5.6, 1.35, 'horn'],
+      // Back row (5) neatly aligned behind facing Dome 1 (+Z)
+      [-5.6, -1.35, 'snare'],
+      [-2.8, -1.35, 'bass'],
+      [0.0, -1.35, 'bass'],
+      [2.8, -1.35, 'snare'],
+      [5.6, -1.35, 'tuba'],
     ];
     formation.forEach(([mx, mz, inst], idx) => {
       createBandMember(mx, mz, inst, idx * 0.45);
