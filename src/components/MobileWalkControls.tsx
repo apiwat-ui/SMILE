@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Footprints, Zap } from 'lucide-react';
+import { ArrowUp, Footprints, Hand, Zap } from 'lucide-react';
+import { WalkActionPrompt } from '../three/walkInteractions';
 import { WalkInputState } from './SchoolMapCanvas';
 
 interface MobileWalkControlsProps {
   walkMode: boolean;
   walkInputRef: React.MutableRefObject<WalkInputState>;
+  walkPrompt: WalkActionPrompt | null;
 }
 
 const MAX_RADIUS = 42;
@@ -13,6 +15,7 @@ const DEADZONE = 0.12;
 export const MobileWalkControls: React.FC<MobileWalkControlsProps> = ({
   walkMode,
   walkInputRef,
+  walkPrompt,
 }) => {
   const [isMobileOrTouch, setIsMobileOrTouch] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -27,6 +30,7 @@ export const MobileWalkControls: React.FC<MobileWalkControlsProps> = ({
   const [joyActive, setJoyActive] = useState(false);
   const [sprintActive, setSprintActive] = useState(false);
   const [jumpPressed, setJumpPressed] = useState(false);
+  const [actionPressed, setActionPressed] = useState(false);
 
   const joyPadRef = useRef<HTMLDivElement | null>(null);
   const joyPointerIdRef = useRef<number | null>(null);
@@ -61,6 +65,7 @@ export const MobileWalkControls: React.FC<MobileWalkControlsProps> = ({
       setKnobOffset({ x: 0, y: 0 });
       setSprintActive(false);
       setJumpPressed(false);
+      setActionPressed(false);
       walkInputRef.current.joyX = 0;
       walkInputRef.current.joyY = 0;
       walkInputRef.current.mobileSprint = false;
@@ -122,7 +127,9 @@ export const MobileWalkControls: React.FC<MobileWalkControlsProps> = ({
         <span className="text-slate-300">
           <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-emerald-200">Space</kbd> กระโดด
         </span>
-        <span className="text-slate-400">· ลากเมาส์หมุนมุมกล้อง</span>
+        <span className="text-slate-300">
+          <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-rose-200">E</kbd> นั่ง/เล่นกีฬา/ขึ้นรถ
+        </span>
       </div>
     );
   }
@@ -166,7 +173,6 @@ export const MobileWalkControls: React.FC<MobileWalkControlsProps> = ({
             : 'border-white/25 bg-[#090e1a]/80'
         }`}
       >
-        {/* Subtle cardinal direction indicators */}
         <span className="pointer-events-none absolute top-2 text-[10px] font-bold text-slate-400">▲</span>
         <span className="pointer-events-none absolute bottom-2 text-[10px] font-bold text-slate-400">▼</span>
         <span className="pointer-events-none absolute left-2.5 text-[10px] font-bold text-slate-400">◀</span>
@@ -174,7 +180,6 @@ export const MobileWalkControls: React.FC<MobileWalkControlsProps> = ({
 
         <div className="pointer-events-none h-20 w-20 rounded-full border border-white/10" />
 
-        {/* Movable inner thumb knob */}
         <div
           style={{
             transform: `translate3d(${knobOffset.x.toFixed(1)}px, ${knobOffset.y.toFixed(1)}px, 0)`,
@@ -189,86 +194,113 @@ export const MobileWalkControls: React.FC<MobileWalkControlsProps> = ({
         </div>
       </div>
 
-      {/* Right Thumb: Sprint (Hold or Tap-Lock) + Jump */}
-      <div className="pointer-events-auto flex items-end gap-3 touch-none select-none">
-        {/* Sprint Button */}
-        <button
-          type="button"
-          aria-pressed={sprintActive}
-          aria-label="วิ่ง"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (sprintPointerIdRef.current !== null) return;
-            sprintPointerIdRef.current = e.pointerId;
-            sprintDownAtRef.current = performance.now();
-            e.currentTarget.setPointerCapture(e.pointerId);
-            walkInputRef.current.mobileSprint = true;
-            setSprintActive(true);
-          }}
-          onPointerUp={(e) => {
-            if (e.pointerId !== sprintPointerIdRef.current) return;
-            e.preventDefault();
-            sprintPointerIdRef.current = null;
-            const heldMs = performance.now() - sprintDownAtRef.current;
-            if (heldMs < 240) {
-              // Quick tap toggles sprint lock ON/OFF for easy single-thumb play
-              const nextLock = !sprintLockedRef.current;
-              sprintLockedRef.current = nextLock;
-              walkInputRef.current.mobileSprint = nextLock;
-              setSprintActive(nextLock);
-            } else {
-              // Hold-to-sprint releases cleanly on lift
+      {/* Right Thumb: Contextual Action + Sprint + Jump */}
+      <div className="pointer-events-auto flex flex-col items-end gap-2.5 touch-none select-none">
+        {walkPrompt && (
+          <button
+            type="button"
+            aria-label={walkPrompt.label}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setActionPressed(true);
+              walkInputRef.current.actionTrigger += 1;
+            }}
+            onPointerUp={(e) => {
+              e.preventDefault();
+              setActionPressed(false);
+            }}
+            onPointerCancel={() => setActionPressed(false)}
+            className={`flex min-h-[46px] items-center gap-2 rounded-2xl border-2 px-4 py-2 text-xs font-bold shadow-[0_12px_30px_rgba(2,6,23,0.65)] transition-transform duration-75 ${
+              actionPressed
+                ? 'scale-95 border-emerald-300 bg-emerald-500 text-slate-950'
+                : 'border-emerald-400/80 bg-[#090e1a]/95 text-emerald-200'
+            }`}
+          >
+            <Hand className="h-4 w-4 shrink-0" />
+            <span>{walkPrompt.label.replace(/\s*\(E[^)]*\)/, '')}</span>
+          </button>
+        )}
+
+        <div className="flex items-end gap-3">
+          {/* Sprint Button */}
+          <button
+            type="button"
+            aria-pressed={sprintActive}
+            aria-label="วิ่ง"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (sprintPointerIdRef.current !== null) return;
+              sprintPointerIdRef.current = e.pointerId;
+              sprintDownAtRef.current = performance.now();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              walkInputRef.current.mobileSprint = true;
+              setSprintActive(true);
+            }}
+            onPointerUp={(e) => {
+              if (e.pointerId !== sprintPointerIdRef.current) return;
+              e.preventDefault();
+              sprintPointerIdRef.current = null;
+              const heldMs = performance.now() - sprintDownAtRef.current;
+              if (heldMs < 240) {
+                const nextLock = !sprintLockedRef.current;
+                sprintLockedRef.current = nextLock;
+                walkInputRef.current.mobileSprint = nextLock;
+                setSprintActive(nextLock);
+              } else {
+                sprintLockedRef.current = false;
+                walkInputRef.current.mobileSprint = false;
+                setSprintActive(false);
+              }
+            }}
+            onPointerCancel={(e) => {
+              if (e.pointerId !== sprintPointerIdRef.current) return;
+              sprintPointerIdRef.current = null;
               sprintLockedRef.current = false;
               walkInputRef.current.mobileSprint = false;
               setSprintActive(false);
-            }
-          }}
-          onPointerCancel={(e) => {
-            if (e.pointerId !== sprintPointerIdRef.current) return;
-            sprintPointerIdRef.current = null;
-            sprintLockedRef.current = false;
-            walkInputRef.current.mobileSprint = false;
-            setSprintActive(false);
-          }}
-          className={`flex h-[68px] w-[68px] touch-none select-none flex-col items-center justify-center gap-1 rounded-2xl border-2 text-xs font-bold shadow-[0_12px_30px_rgba(2,6,23,0.55)] transition-colors duration-100 ${
-            sprintActive
-              ? 'border-amber-300 bg-amber-500/85 text-slate-950'
-              : 'border-white/25 bg-[#090e1a]/88 text-amber-200 active:bg-amber-500/40'
-          }`}
-        >
-          <Zap className={`h-5 w-5 ${sprintActive ? 'fill-slate-950 text-slate-950' : 'text-amber-400'}`} />
-          <span>วิ่ง</span>
-        </button>
+            }}
+            className={`flex h-[68px] w-[68px] touch-none select-none flex-col items-center justify-center gap-1 rounded-2xl border-2 text-xs font-bold shadow-[0_12px_30px_rgba(2,6,23,0.55)] transition-colors duration-100 ${
+              sprintActive
+                ? 'border-amber-300 bg-amber-500/85 text-slate-950'
+                : 'border-white/25 bg-[#090e1a]/88 text-amber-200 active:bg-amber-500/40'
+            }`}
+          >
+            <Zap className={`h-5 w-5 ${sprintActive ? 'fill-slate-950 text-slate-950' : 'text-amber-400'}`} />
+            <span>วิ่ง</span>
+          </button>
 
-        {/* Jump Button */}
-        <button
-          type="button"
-          aria-label="กระโดด"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            e.currentTarget.setPointerCapture(e.pointerId);
-            setJumpPressed(true);
-            walkInputRef.current.jumpBufferedUntil = performance.now() + 160;
-          }}
-          onPointerUp={(e) => {
-            e.preventDefault();
-            setJumpPressed(false);
-          }}
-          onPointerCancel={() => {
-            setJumpPressed(false);
-          }}
-          className={`flex h-20 w-20 touch-none select-none flex-col items-center justify-center gap-1 rounded-2xl border-2 text-xs font-bold shadow-[0_14px_34px_rgba(2,6,23,0.6)] transition-transform duration-75 ${
-            jumpPressed
-              ? 'scale-95 border-sky-300 bg-sky-500 text-white'
-              : 'border-sky-400/60 bg-[#090e1a]/90 text-sky-200'
-          }`}
-        >
-          <ArrowUp className="h-6 w-6" />
-          <span>กระโดด</span>
-        </button>
+          {/* Jump Button */}
+          <button
+            type="button"
+            aria-label="กระโดด"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setJumpPressed(true);
+              walkInputRef.current.jumpBufferedUntil = performance.now() + 160;
+            }}
+            onPointerUp={(e) => {
+              e.preventDefault();
+              setJumpPressed(false);
+            }}
+            onPointerCancel={() => {
+              setJumpPressed(false);
+            }}
+            className={`flex h-20 w-20 touch-none select-none flex-col items-center justify-center gap-1 rounded-2xl border-2 text-xs font-bold shadow-[0_14px_34px_rgba(2,6,23,0.6)] transition-transform duration-75 ${
+              jumpPressed
+                ? 'scale-95 border-sky-300 bg-sky-500 text-white'
+                : 'border-sky-400/60 bg-[#090e1a]/90 text-sky-200'
+            }`}
+          >
+            <ArrowUp className="h-6 w-6" />
+            <span>กระโดด</span>
+          </button>
+        </div>
       </div>
     </div>
   );
 };
+

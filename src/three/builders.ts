@@ -11,6 +11,13 @@ import {
   buildSchoolBankInterior,
   IndoorActorHandle,
 } from './buildingInteriors';
+import {
+  BoxColliderXZ,
+  FloorSurfaceXZ,
+  RampSurfaceXZ,
+  SeatSpot,
+  WalkableGeometryRegistry,
+} from './campusCollision';
 import { CampusMaterials } from './materials';
 
 export interface AnimatedSportPlayer {
@@ -38,6 +45,48 @@ export interface AnimatedSportBall {
   arcHeight: number;
   speed: number;
   progress: number;
+  manualControl?: boolean;
+}
+
+export interface DriveableCarHandle {
+  mesh: THREE.Group;
+  homePos: THREE.Vector3;
+  homeYaw: number;
+  label: string;
+}
+
+export interface InteractiveFootballMeta {
+  ball: AnimatedSportBall;
+  courtCenterX: number;
+  courtCenterZ: number;
+  halfW: number;
+  halfD: number;
+  goalHalfSpanZ: number;
+  floorY: number;
+  homeLocalPos: THREE.Vector3;
+}
+
+export interface InteractiveBasketballMeta {
+  ball: AnimatedSportBall;
+  courtMinX: number;
+  courtMaxX: number;
+  courtMinZ: number;
+  courtMaxZ: number;
+  floorY: number;
+  hoopsWorld: [number, number, number][];
+  homeLocalPos: THREE.Vector3;
+}
+
+export interface InteractiveVolleyballMeta {
+  ball: AnimatedSportBall;
+  courtMinX: number;
+  courtMaxX: number;
+  courtMinZ: number;
+  courtMaxZ: number;
+  floorY: number;
+  netCoord: number;
+  netAxis: 'x' | 'z';
+  homeLocalPos: THREE.Vector3;
 }
 
 export interface AnimatedSceneHandles {
@@ -123,6 +172,11 @@ export interface AnimatedSceneHandles {
     isConstruction?: boolean;
   }[];
   clickableGroups: THREE.Group[];
+  walkable: WalkableGeometryRegistry;
+  driveableCars: DriveableCarHandle[];
+  interactiveFootball: InteractiveFootballMeta | null;
+  interactiveBasketballs: InteractiveBasketballMeta[];
+  interactiveVolleyballs: InteractiveVolleyballMeta[];
 }
 
 function enableShadows(obj: THREE.Object3D, cast = true, receive = true) {
@@ -283,7 +337,145 @@ function createHeartMesh(material: THREE.Material, scale = 1): THREE.Mesh {
   return mesh;
 }
 
-// Helper: Multi-story Thai school building
+// Cardinal-rotation coordinate transforms so rotated buildings/stands register exact walkable bounds
+function transformXZ(lx: number, lz: number, wx: number, wz: number, rotY: number): [number, number] {
+  const c = Math.cos(rotY);
+  const s = Math.sin(rotY);
+  return [wx + lx * c + lz * s, wz - lx * s + lz * c];
+}
+
+function registerBoxFloor(
+  reg: WalkableGeometryRegistry,
+  cx: number,
+  cz: number,
+  sx: number,
+  sz: number,
+  y: number,
+  wx = 0,
+  wz = 0,
+  rotY = 0
+): FloorSurfaceXZ {
+  const hw = sx * 0.5;
+  const hd = sz * 0.5;
+  const [x1, z1] = transformXZ(cx - hw, cz - hd, wx, wz, rotY);
+  const [x2, z2] = transformXZ(cx + hw, cz + hd, wx, wz, rotY);
+  const f: FloorSurfaceXZ = {
+    minX: Math.min(x1, x2),
+    maxX: Math.max(x1, x2),
+    minZ: Math.min(z1, z2),
+    maxZ: Math.max(z1, z2),
+    y,
+  };
+  reg.floors.push(f);
+  return f;
+}
+
+function registerBoxWall(
+  reg: WalkableGeometryRegistry,
+  cx: number,
+  cz: number,
+  sx: number,
+  sz: number,
+  minY: number,
+  maxY: number,
+  wx = 0,
+  wz = 0,
+  rotY = 0
+): BoxColliderXZ {
+  const hw = sx * 0.5;
+  const hd = sz * 0.5;
+  const [x1, z1] = transformXZ(cx - hw, cz - hd, wx, wz, rotY);
+  const [x2, z2] = transformXZ(cx + hw, cz + hd, wx, wz, rotY);
+  const w: BoxColliderXZ = {
+    minX: Math.min(x1, x2),
+    maxX: Math.max(x1, x2),
+    minZ: Math.min(z1, z2),
+    maxZ: Math.max(z1, z2),
+    minY,
+    maxY,
+  };
+  reg.walls.push(w);
+  return w;
+}
+
+function registerRamp(
+  reg: WalkableGeometryRegistry,
+  cx: number,
+  cz: number,
+  sx: number,
+  sz: number,
+  localAxis: 'x' | 'z',
+  yAtLocalMin: number,
+  yAtLocalMax: number,
+  wx = 0,
+  wz = 0,
+  rotY = 0
+): RampSurfaceXZ {
+  const hw = sx * 0.5;
+  const hd = sz * 0.5;
+  const [p1x, p1z] = transformXZ(cx - hw, cz - hd, wx, wz, rotY);
+  const [p2x, p2z] = transformXZ(cx + hw, cz + hd, wx, wz, rotY);
+  const [pMinX, pMinZ] = transformXZ(
+    localAxis === 'x' ? cx - hw : cx,
+    localAxis === 'z' ? cz - hd : cz,
+    wx,
+    wz,
+    rotY
+  );
+  const [pMaxX, pMaxZ] = transformXZ(
+    localAxis === 'x' ? cx + hw : cx,
+    localAxis === 'z' ? cz + hd : cz,
+    wx,
+    wz,
+    rotY
+  );
+  const minX = Math.min(p1x, p2x);
+  const maxX = Math.max(p1x, p2x);
+  const minZ = Math.min(p1z, p2z);
+  const maxZ = Math.max(p1z, p2z);
+  const dx = Math.abs(pMaxX - pMinX);
+  const dz = Math.abs(pMaxZ - pMinZ);
+  const worldAxis: 'x' | 'z' = dx >= dz ? 'x' : 'z';
+  const flipped = worldAxis === 'x' ? pMinX > pMaxX : pMinZ > pMaxZ;
+  const r: RampSurfaceXZ = {
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+    axis: worldAxis,
+    yAtMin: flipped ? yAtLocalMax : yAtLocalMin,
+    yAtMax: flipped ? yAtLocalMin : yAtLocalMax,
+  };
+  reg.ramps.push(r);
+  return r;
+}
+
+function registerSeat(
+  reg: WalkableGeometryRegistry,
+  id: string,
+  label: string,
+  lx: number,
+  ly: number,
+  lz: number,
+  localYaw: number,
+  wx = 0,
+  wz = 0,
+  rotY = 0
+): SeatSpot {
+  const [x, z] = transformXZ(lx, lz, wx, wz, rotY);
+  const s: SeatSpot = {
+    id,
+    label,
+    x,
+    y: ly,
+    z,
+    yaw: localYaw + rotY,
+  };
+  reg.seats.push(s);
+  return s;
+}
+
+// Helper: Multi-story Thai school building (with walkable balcony corridor, doorways, & left/right exterior switchback staircases)
 function createSchoolBuilding(opts: {
   width: number;
   depth: number;
@@ -298,18 +490,29 @@ function createSchoolBuilding(opts: {
   emblemFront?: boolean;
   showcase?: boolean;
   rightEndSplit?: boolean;
+  worldPos?: [number, number];
+  walkable?: WalkableGeometryRegistry;
+  leftStair?: boolean;
+  rightStair?: boolean;
+  doorXsByFloor?: number[][];
+  partitionXsByFloor?: number[][];
+  rightShaftPassage?: boolean;
 }): THREE.Group {
   const g = new THREE.Group();
   const { width, depth, floors, floorHeight, wallMat, trimMat, roofMat, roofType, mats } = opts;
   const totalH = floors * floorHeight;
+  const wx = opts.worldPos ? opts.worldPos[0] : 0;
+  const wz = opts.worldPos ? opts.worldPos[1] : 0;
+  const walkable = opts.walkable;
+  const balcD = 1.25; // Walkable front balcony corridor depth (+Z)
 
-  // Plinth foundation
-  const plinth = new THREE.Mesh(new THREE.BoxGeometry(width + 0.8, 0.5, depth + 0.8), mats.wallConcrete);
-  plinth.position.y = 0.25;
+  // Plinth foundation (extended cleanly beneath front balcony)
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(width + 0.8, 0.5, depth + balcD * 2), mats.wallConcrete);
+  plinth.position.set(0, 0.25, balcD * 0.4);
   g.add(plinth);
 
   if (opts.showcase) {
-    // Hollow clear-glass architectural shell with crisp school window frames, mullions, sills & side windows
+    // Hollow clear-glass architectural shell with open classroom doorways & walkable balcony corridor
     const frameDummy = new THREE.Object3D();
     const frameMatrices: THREE.Matrix4[] = [];
     const sashMatrices: THREE.Matrix4[] = [];
@@ -331,67 +534,173 @@ function createSchoolBuilding(opts: {
 
     for (let f = 0; f < floors; f++) {
       const fy = 0.5 + f * floorHeight;
+      const floorTopY = fy + 0.24;
       const dadoH = 0.66;
       const lintelH = 0.38;
       const winH = Math.max(1.2, floorHeight - dadoH - lintelH);
       const winCenterY = fy + dadoH + winH / 2;
       const transomY = fy + dadoH + winH * 0.72;
 
-      // Floor slab (for Building 2 rightEndSplit, shorten main slabs so right 7.6m Art/Dance/Music stack sits cleanly)
+      // Floor slab inside main rooms
       const slabW = opts.rightEndSplit ? width - 7.8 : width - 0.2;
       const slabX = opts.rightEndSplit ? -3.9 : 0;
       const floorSlab = new THREE.Mesh(new THREE.BoxGeometry(slabW, 0.24, depth - 0.12), mats.wallConcrete);
       floorSlab.position.set(slabX, fy + 0.12, 0);
       g.add(floorSlab);
 
-      // Floor ceiling LED light strip illuminating interiors (turns OFF in evening mode)
+      // Exterior walkable front balcony slab on every floor (z = depth/2 - 0.05 .. depth/2 + balcD)
+      const frontBalcMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(width + 0.3, 0.24, balcD + 0.12),
+        mats.wallConcrete
+      );
+      frontBalcMesh.position.set(0, fy + 0.12, depth / 2 + balcD / 2 - 0.04);
+      g.add(frontBalcMesh);
+
+      if (walkable) {
+        // Walkable interior room floor slab
+        if (opts.rightEndSplit) {
+          // Building 2: main classrooms span -17 .. +9.2; right wing handled separately
+          registerBoxFloor(walkable, -3.9, 0, width - 7.8, depth - 0.2, floorTopY, wx, wz);
+        } else if (opts.rightShaftPassage) {
+          // Building 5: main classrooms -12 .. +5.9; right lobby passage z = +3.3 .. +6.5
+          registerBoxFloor(walkable, -3.05, 0, 17.9, depth - 0.2, floorTopY, wx, wz);
+          registerBoxFloor(walkable, 8.95, 4.9, 6.2, 3.2, floorTopY, wx, wz);
+        } else {
+          registerBoxFloor(walkable, 0, 0, width - 0.3, depth - 0.2, floorTopY, wx, wz);
+        }
+        // Walkable front exterior balcony corridor
+        registerBoxFloor(walkable, 0, depth / 2 + balcD * 0.5, width + 0.2, balcD + 0.1, floorTopY, wx, wz);
+
+        // Rear solid wall collider
+        registerBoxWall(walkable, 0, -depth / 2 + 0.06, width - 0.1, 0.28, fy, fy + floorHeight, wx, wz);
+
+        // Classroom internal partition colliders (leaving 1.45m front doorway aisle clear!)
+        const partXs = opts.partitionXsByFloor?.[f] ?? [];
+        for (const px of partXs) {
+          registerBoxWall(
+            walkable,
+            px,
+            -0.65,
+            0.22,
+            Math.max(1.8, depth - 1.85),
+            floorTopY,
+            fy + floorHeight - 0.2,
+            wx,
+            wz
+          );
+        }
+      }
+
+      // Interior LED lamp strip
       const intLamp = new THREE.Mesh(new THREE.BoxGeometry(width * 0.72, 0.08, 0.22), mats.schoolBuildingLightMat);
       intLamp.position.set(0, fy + floorHeight - 0.28, 0);
       intLamp.userData.noShadow = true;
       g.add(intLamp);
 
-      // Front & Rear dado + lintel + framed school windows (close cleanly in evening/night with warm interior glow)
-      for (const faceZ of [depth / 2 - 0.06, -depth / 2 + 0.06]) {
-        const dado = new THREE.Mesh(new THREE.BoxGeometry(width - 0.2, dadoH, 0.18), wallMat);
-        dado.position.set(0, fy + dadoH / 2, faceZ);
-        const lintel = new THREE.Mesh(new THREE.BoxGeometry(width - 0.2, lintelH, 0.18), wallMat);
-        lintel.position.set(0, fy + floorHeight - lintelH / 2, faceZ);
-        g.add(dado, lintel);
+      // Rear full dado + glass wall
+      const rearZ = -depth / 2 + 0.06;
+      const dadoR = new THREE.Mesh(new THREE.BoxGeometry(width - 0.2, dadoH, 0.18), wallMat);
+      dadoR.position.set(0, fy + dadoH / 2, rearZ);
+      const lintelR = new THREE.Mesh(new THREE.BoxGeometry(width - 0.2, lintelH, 0.18), wallMat);
+      lintelR.position.set(0, fy + floorHeight - lintelH / 2, rearZ);
+      const glassR = new THREE.Mesh(new THREE.BoxGeometry(width - 0.24, winH, 0.08), mats.buildingShowcaseGlass);
+      glassR.position.set(0, winCenterY, rearZ);
+      glassR.renderOrder = 2;
+      glassR.userData.noShadow = true;
+      g.add(dadoR, lintelR, glassR);
 
-        const glass = new THREE.Mesh(
-          new THREE.BoxGeometry(width - 0.24, winH, 0.08),
-          mats.buildingShowcaseGlass
-        );
-        glass.position.set(0, winCenterY, faceZ);
-        glass.renderOrder = 2;
-        glass.userData.noShadow = true;
-        g.add(glass);
+      pushBox(frameMatrices, 0, fy + dadoH + 0.04, rearZ, width - 0.2, 0.09, 0.22);
+      pushBox(frameMatrices, 0, fy + dadoH + winH - 0.04, rearZ, width - 0.2, 0.09, 0.22);
+      pushBox(frameMatrices, 0, transomY, rearZ, width - 0.24, 0.06, 0.14);
 
-        // Window sill, head frame & horizontal sliding-transom bar
-        pushBox(frameMatrices, 0, fy + dadoH + 0.04, faceZ, width - 0.2, 0.09, 0.22);
-        pushBox(frameMatrices, 0, fy + dadoH + winH - 0.04, faceZ, width - 0.2, 0.09, 0.22);
-        pushBox(frameMatrices, 0, transomY, faceZ, width - 0.24, 0.06, 0.14);
+      const numPanes = Math.max(8, Math.round(width / 1.7));
+      for (let p = 0; p <= numPanes; p++) {
+        const px = -(width - 0.4) / 2 + ((width - 0.4) / numPanes) * p;
+        if (p % 3 === 0) {
+          pushBox(frameMatrices, px, winCenterY, rearZ, 0.26, winH, 0.2);
+        } else {
+          pushBox(sashMatrices, px, winCenterY, rearZ, 0.08, winH, 0.14);
+        }
+      }
 
-        // Vertical window bay piers & aluminum mullions along entire facade
-        const numPanes = Math.max(8, Math.round(width / 1.7));
-        for (let p = 0; p <= numPanes; p++) {
-          const px = -(width - 0.4) / 2 + ((width - 0.4) / numPanes) * p;
-          if (p % 3 === 0) {
-            // Structural bay pier between window groups
-            pushBox(frameMatrices, px, winCenterY, faceZ, 0.26, winH, 0.2);
-          } else {
-            // Slim window pane mullion
-            pushBox(sashMatrices, px, winCenterY, faceZ, 0.08, winH, 0.14);
-          }
+      // Front facade wall WITH carved classroom doorways (doorXsByFloor[f])
+      const frontZ = depth / 2 - 0.06;
+      const lintelF = new THREE.Mesh(new THREE.BoxGeometry(width - 0.2, lintelH, 0.18), wallMat);
+      lintelF.position.set(0, fy + floorHeight - lintelH / 2, frontZ);
+      g.add(lintelF);
+      pushBox(frameMatrices, 0, fy + dadoH + winH - 0.04, frontZ, width - 0.2, 0.09, 0.22);
+
+      const doors = [...(opts.doorXsByFloor?.[f] ?? [])].sort((a, b) => a - b);
+      const doorHalfW = 0.68; // 1.36m wide doorway
+      const doorTopY = fy + dadoH + winH;
+      const segs: [number, number][] = [];
+      let curX = -width / 2 + 0.12;
+      const maxWallX = opts.rightShaftPassage ? 5.9 : width / 2 - 0.12;
+      for (const dx of doors) {
+        const dLeft = Math.max(curX, dx - doorHalfW);
+        const dRight = Math.min(maxWallX, dx + doorHalfW);
+        if (dLeft - curX > 0.22) {
+          segs.push([curX, dLeft]);
+        }
+        curX = Math.max(curX, dRight);
+
+        // Cream doorway frame posts + ajar wooden classroom door leaf
+        pushBox(frameMatrices, dx - doorHalfW + 0.05, (fy + 0.24 + doorTopY) / 2, frontZ, 0.1, doorTopY - (fy + 0.24), 0.22);
+        pushBox(frameMatrices, dx + doorHalfW - 0.05, (fy + 0.24 + doorTopY) / 2, frontZ, 0.1, doorTopY - (fy + 0.24), 0.22);
+        const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.95, doorTopY - (fy + 0.28), 0.07), mats.wallWoodDark);
+        doorLeaf.position.set(dx - doorHalfW + 0.12, (fy + 0.26 + doorTopY) / 2, frontZ - 0.42);
+        doorLeaf.rotation.y = 1.25;
+        g.add(doorLeaf);
+      }
+      if (maxWallX - curX > 0.22) {
+        segs.push([curX, maxWallX]);
+      }
+
+      for (const [sx0, sx1] of segs) {
+        const sw = sx1 - sx0;
+        const scx = (sx0 + sx1) * 0.5;
+        const dadoSeg = new THREE.Mesh(new THREE.BoxGeometry(sw, dadoH, 0.18), wallMat);
+        dadoSeg.position.set(scx, fy + dadoH / 2, frontZ);
+        const glassSeg = new THREE.Mesh(new THREE.BoxGeometry(sw, winH, 0.08), mats.buildingShowcaseGlass);
+        glassSeg.position.set(scx, winCenterY, frontZ);
+        glassSeg.renderOrder = 2;
+        glassSeg.userData.noShadow = true;
+        g.add(dadoSeg, glassSeg);
+        pushBox(frameMatrices, scx, fy + dadoH + 0.04, frontZ, sw, 0.09, 0.22);
+        pushBox(frameMatrices, scx, transomY, frontZ, sw, 0.06, 0.14);
+
+        if (walkable) {
+          registerBoxWall(walkable, scx, frontZ, sw, 0.24, fy, fy + floorHeight - 0.2, wx, wz);
+        }
+      }
+
+      // Front facade piers/mullions excluding inside doorway openings
+      for (let p = 0; p <= numPanes; p++) {
+        const px = -(width - 0.4) / 2 + ((width - 0.4) / numPanes) * p;
+        if (opts.rightShaftPassage && px > 5.7) continue;
+        if (doors.some((dx) => Math.abs(px - dx) < doorHalfW + 0.12)) continue;
+        if (p % 3 === 0) {
+          pushBox(frameMatrices, px, winCenterY, frontZ, 0.26, winH, 0.2);
+        } else {
+          pushBox(sashMatrices, px, winCenterY, frontZ, 0.08, winH, 0.14);
         }
       }
     }
 
-    // Solid full-height left & right brick side walls (no side windows on Buildings 1-6)
+    // Left & right solid brick end walls (keep front balcony corridor z >= depth/2 - 0.05 OPEN where side stairs connect!)
+    const solidEndDepth = depth - 0.35;
+    const solidEndZ = -0.175;
     for (const sideX of [-width / 2 + 0.12, width / 2 - 0.12]) {
-      const solidEndWall = new THREE.Mesh(new THREE.BoxGeometry(0.24, totalH, depth), wallMat);
-      solidEndWall.position.set(sideX, 0.5 + totalH / 2, 0);
+      const isLeft = sideX < 0;
+      const hasSideStair = isLeft ? opts.leftStair : opts.rightStair;
+      const wallDepth = hasSideStair ? solidEndDepth : depth;
+      const wallZ = hasSideStair ? solidEndZ : 0;
+      const solidEndWall = new THREE.Mesh(new THREE.BoxGeometry(0.24, totalH, wallDepth), wallMat);
+      solidEndWall.position.set(sideX, 0.5 + totalH / 2, wallZ);
       g.add(solidEndWall);
+      if (walkable) {
+        registerBoxWall(walkable, sideX, wallZ, 0.3, wallDepth, 0.5, 0.5 + totalH, wx, wz);
+      }
     }
 
     const unitBox = new THREE.BoxGeometry(1, 1, 1);
@@ -422,44 +731,53 @@ function createSchoolBuilding(opts: {
     g.add(body);
   }
 
-  // Floor balcony slabs & window bands
+  // Floor balcony ledges & front guard railings pushed cleanly to z = depth/2 + balcD - 0.08
+  const frontRailZ = depth / 2 + balcD - 0.08;
   for (let f = 0; f < floors; f++) {
     const fy = 0.5 + f * floorHeight;
-    // Slab ledge
     const ledge = new THREE.Mesh(
-      new THREE.BoxGeometry(width + 0.5, 0.26, depth + 0.65),
+      new THREE.BoxGeometry(width + 0.5, 0.26, depth + balcD * 2 + 0.1),
       trimMat
     );
-    ledge.position.y = fy + floorHeight - 0.15;
+    ledge.position.set(0, fy + floorHeight - 0.15, balcD * 0.45);
     g.add(ledge);
 
     if (!opts.showcase) {
-      // Front & back window ribbons
       const winW = width * 0.88;
       const winGeo = new THREE.BoxGeometry(winW, floorHeight * 0.44, 0.18);
       const winF = new THREE.Mesh(winGeo, mats.windowGlass);
       winF.position.set(0, fy + floorHeight * 0.56, depth / 2 + 0.04);
-      g.add(winF);
-
       const winB = new THREE.Mesh(winGeo, mats.windowGlass);
       winB.position.set(0, fy + floorHeight * 0.56, -depth / 2 - 0.04);
-      g.add(winB);
+      g.add(winF, winB);
     }
 
-    // Balcony railing bar
-    const rail = new THREE.Mesh(
-      new THREE.BoxGeometry(width + 0.3, 0.14, 0.12),
-      mats.wallWhite
-    );
-    rail.position.set(0, fy + 0.85, depth / 2 + 0.28);
-    g.add(rail);
+    // Split front balcony railing on Floor 1 to leave central entry stairs open
+    if (f === 0) {
+      const sideRailW = (width - 4.8) * 0.5;
+      for (const sx of [-1, 1]) {
+        const railSeg = new THREE.Mesh(new THREE.BoxGeometry(sideRailW, 0.14, 0.12), mats.wallWhite);
+        railSeg.position.set(sx * (2.4 + sideRailW * 0.5), fy + 0.85, frontRailZ);
+        g.add(railSeg);
+        if (walkable) {
+          registerBoxWall(walkable, sx * (2.4 + sideRailW * 0.5), frontRailZ, sideRailW, 0.18, fy + 0.25, fy + 1.4, wx, wz);
+        }
+      }
+    } else {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(width + 0.3, 0.14, 0.12), mats.wallWhite);
+      rail.position.set(0, fy + 0.85, frontRailZ);
+      g.add(rail);
+      if (walkable) {
+        registerBoxWall(walkable, 0, frontRailZ, width + 0.2, 0.18, fy + 0.25, fy + 1.4, wx, wz);
+      }
+    }
 
-    // Per-floor corridor ceiling LED tube lights (front & rear) — OFF in evening, ON at night
+    // Per-floor corridor ceiling LED tube lights
     const numLamps = Math.max(2, Math.floor(width / 5.5));
     for (let l = 0; l < numLamps; l++) {
       const lx = -width * 0.38 + (numLamps > 1 ? ((width * 0.76) / (numLamps - 1)) * l : 0);
       const tubeF = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.09, 0.18), mats.schoolBuildingLightMat);
-      tubeF.position.set(lx, fy + floorHeight - 0.31, depth / 2 + 0.16);
+      tubeF.position.set(lx, fy + floorHeight - 0.31, depth / 2 + 0.65);
       tubeF.userData.noShadow = true;
       g.add(tubeF);
 
@@ -470,30 +788,44 @@ function createSchoolBuilding(opts: {
     }
   }
 
-  // Front columns
+  // Ground -> Floor 1 Central Front Entry Stairs (4.6m wide)
+  for (let s = 0; s < 3; s++) {
+    const sy = 0.22 + s * 0.19;
+    const sz = depth / 2 + balcD + 0.95 - s * 0.4;
+    const step = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.2, 0.44), mats.plazaTile);
+    step.position.set(0, sy, sz);
+    g.add(step);
+  }
+  if (walkable) {
+    registerRamp(walkable, 0, depth / 2 + balcD + 0.6, 4.6, 1.3, 'z', 0.74, 0.16, wx, wz);
+  }
+
+  // Front columns along outer balcony edge (keep central stair entry clear)
   const numCols = Math.max(4, Math.floor(width / 5));
   for (let i = 0; i <= numCols; i++) {
     const cx = -width / 2 + (width / numCols) * i;
+    if (Math.abs(cx) < 2.2) continue;
     const col = new THREE.Mesh(new THREE.BoxGeometry(0.42, totalH, 0.42), trimMat);
-    col.position.set(cx, 0.5 + totalH / 2, depth / 2 + 0.18);
+    col.position.set(cx, 0.5 + totalH / 2, frontRailZ - 0.05);
     g.add(col);
   }
 
-  // Optional projecting stairwell towers
+  // Open Pass-Through Stair/Emblem Portico Towers (keeps balcony walk corridor 100% open!)
   if (opts.stairTowers) {
     const offsets = [-width * 0.28, width * 0.28];
     for (const ox of offsets) {
-      const tower = new THREE.Mesh(
-        new THREE.BoxGeometry(3.4, totalH + 1.0, 2.2),
-        mats.wallConcrete
-      );
-      tower.position.set(ox, 0.5 + (totalH + 1.0) / 2, depth / 2 + 0.9);
-      g.add(tower);
+      for (const pxOff of [-1.45, 1.45]) {
+        const pier = new THREE.Mesh(new THREE.BoxGeometry(0.55, totalH + 1.0, 0.65), mats.wallConcrete);
+        pier.position.set(ox + pxOff, 0.5 + (totalH + 1.0) / 2, frontRailZ + 0.65);
+        g.add(pier);
+      }
+      const crown = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.95, 0.72), mats.wallConcrete);
+      crown.position.set(ox, 0.5 + totalH + 0.5, frontRailZ + 0.65);
+      g.add(crown);
 
-      // Stairwell landing window lights on every floor (OFF in evening, ON at night)
       for (let f = 0; f < floors; f++) {
-        const stairLight = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.65, 0.14), mats.schoolBuildingLightMat);
-        stairLight.position.set(ox, 0.5 + f * floorHeight + floorHeight * 0.52, depth / 2 + 2.01);
+        const stairLight = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, 0.14), mats.schoolBuildingLightMat);
+        stairLight.position.set(ox, 0.5 + f * floorHeight + floorHeight - 0.45, frontRailZ + 0.92);
         stairLight.userData.noShadow = true;
         g.add(stairLight);
       }
@@ -501,26 +833,149 @@ function createSchoolBuilding(opts: {
       if (opts.emblemFront) {
         const emblem = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.18, 12), mats.goldTrim);
         emblem.rotation.x = Math.PI / 2;
-        emblem.position.set(ox, 0.5 + totalH * 0.68, depth / 2 + 2.02);
+        emblem.position.set(ox, 0.5 + totalH * 0.72, frontRailZ + 1.02);
         g.add(emblem);
       }
     }
   }
 
+  // Twin-Lane Switchback Exterior Side Staircases (Left and/or Right)
+  const buildSideStaircase = (side: -1 | 1) => {
+    const laneW = 0.75;
+    const totalStairW = laneW * 2; // 1.50m
+    const innerX = side * (width * 0.5 + laneW * 0.5);
+    const outerX = side * (width * 0.5 + laneW * 1.5);
+    const centerX = side * (width * 0.5 + laneW);
+    const frontLandingZ = depth / 2 + balcD * 0.5;
+    const rearLandingZ = -depth / 2 + 0.35;
+    const flightZMin = rearLandingZ + 0.65;
+    const flightZMax = depth / 2 - 0.15;
+    const flightLen = flightZMax - flightZMin;
+    const flightMidZ = (flightZMin + flightZMax) * 0.5;
+
+    // Ground entry steps up onto Floor 1 front stair landing
+    for (let s = 0; s < 3; s++) {
+      const sy = 0.22 + s * 0.19;
+      const sz = depth / 2 + balcD + 0.95 - s * 0.4;
+      const gStep = new THREE.Mesh(new THREE.BoxGeometry(totalStairW + 0.1, 0.2, 0.44), mats.plazaTile);
+      gStep.position.set(centerX, sy, sz);
+      g.add(gStep);
+    }
+    if (walkable) {
+      registerRamp(walkable, centerX, depth / 2 + balcD + 0.6, totalStairW + 0.1, 1.3, 'z', 0.74, 0.16, wx, wz);
+    }
+
+    // Vertical structural steel corner posts for exterior stairwell
+    const outerEdgeX = side * (width * 0.5 + totalStairW - 0.06);
+    for (const pz of [rearLandingZ - 0.55, frontLandingZ + balcD * 0.45]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, totalH + 0.6, 0.14), mats.steelBlue);
+      post.position.set(outerEdgeX, 0.5 + (totalH + 0.6) * 0.5, pz);
+      g.add(post);
+    }
+
+    for (let f = 0; f < floors; f++) {
+      const fy = 0.5 + f * floorHeight + 0.24;
+
+      // Front landing connecting directly to front balcony corridor
+      const fDeck = new THREE.Mesh(new THREE.BoxGeometry(totalStairW + 0.15, 0.22, balcD + 0.25), mats.wallConcrete);
+      fDeck.position.set(centerX, fy - 0.11, frontLandingZ);
+      g.add(fDeck);
+      if (walkable) {
+        registerBoxFloor(walkable, centerX, frontLandingZ, totalStairW + 0.15, balcD + 0.25, fy, wx, wz);
+      }
+
+      // Outer & front safety rails on upper floor landings (keep ground entry open on F1 front)
+      const outerRail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.85, balcD + 0.2), mats.steelBlue);
+      outerRail.position.set(outerEdgeX, fy + 0.45, frontLandingZ);
+      g.add(outerRail);
+      if (walkable) {
+        registerBoxWall(walkable, outerEdgeX, frontLandingZ, 0.14, balcD + 0.25, fy + 0.2, fy + 1.4, wx, wz);
+      }
+      if (f > 0) {
+        const frontRailL = new THREE.Mesh(new THREE.BoxGeometry(totalStairW, 0.85, 0.08), mats.steelBlue);
+        frontRailL.position.set(centerX, fy + 0.45, frontLandingZ + balcD * 0.5);
+        g.add(frontRailL);
+        if (walkable) {
+          registerBoxWall(walkable, centerX, frontLandingZ + balcD * 0.5, totalStairW, 0.14, fy + 0.2, fy + 1.4, wx, wz);
+        }
+      }
+
+      if (f < floors - 1) {
+        const nextY = 0.5 + (f + 1) * floorHeight + 0.24;
+        const midY = (fy + nextY) * 0.5;
+
+        // Flight A (Inner lane): climbs from front (+Z) -> rear (-Z) to midY
+        const stepsA = 7;
+        for (let s = 0; s < stepsA; s++) {
+          const t = (s + 0.5) / stepsA;
+          const sy = fy + t * (midY - fy);
+          const sz = flightZMax - t * flightLen;
+          const tread = new THREE.Mesh(new THREE.BoxGeometry(laneW - 0.04, 0.18, flightLen / stepsA + 0.08), trimMat);
+          tread.position.set(innerX, sy - 0.09, sz);
+          g.add(tread);
+        }
+        if (walkable) {
+          registerRamp(walkable, innerX, flightMidZ, laneW, flightLen, 'z', midY, fy, wx, wz);
+        }
+
+        // Rear Mid-Landing spanning both lanes
+        const rDeck = new THREE.Mesh(new THREE.BoxGeometry(totalStairW + 0.1, 0.22, 1.35), mats.wallConcrete);
+        rDeck.position.set(centerX, midY - 0.11, rearLandingZ);
+        const rRail = new THREE.Mesh(new THREE.BoxGeometry(totalStairW, 0.85, 0.08), mats.steelBlue);
+        rRail.position.set(centerX, midY + 0.45, rearLandingZ - 0.62);
+        const rOuterRail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.85, 1.35), mats.steelBlue);
+        rOuterRail.position.set(outerEdgeX, midY + 0.45, rearLandingZ);
+        g.add(rDeck, rRail, rOuterRail);
+        if (walkable) {
+          registerBoxFloor(walkable, centerX, rearLandingZ, totalStairW + 0.1, 1.35, midY, wx, wz);
+          registerBoxWall(walkable, centerX, rearLandingZ - 0.62, totalStairW, 0.14, midY + 0.2, midY + 1.4, wx, wz);
+          registerBoxWall(walkable, outerEdgeX, rearLandingZ, 0.14, 1.35, midY + 0.2, midY + 1.4, wx, wz);
+        }
+
+        // Flight B (Outer lane): climbs from rear (-Z) -> front (+Z) to nextY
+        const stepsB = 7;
+        for (let s = 0; s < stepsB; s++) {
+          const t = (s + 0.5) / stepsB;
+          const sy = midY + t * (nextY - midY);
+          const sz = flightZMin + t * flightLen;
+          const tread = new THREE.Mesh(new THREE.BoxGeometry(laneW - 0.04, 0.18, flightLen / stepsB + 0.08), trimMat);
+          tread.position.set(outerX, sy - 0.09, sz);
+          g.add(tread);
+        }
+        if (walkable) {
+          registerRamp(walkable, outerX, flightMidZ, laneW, flightLen, 'z', midY, nextY, wx, wz);
+          // Outer guardrail along Flight B
+          registerBoxWall(walkable, outerEdgeX, flightMidZ, 0.14, flightLen, midY + 0.1, nextY + 1.4, wx, wz);
+        }
+
+        // Sloped steel handrail along Flight B
+        const slopeAng = Math.atan2(nextY - midY, flightLen);
+        const slopeLen = Math.hypot(flightLen, nextY - midY);
+        const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.1, slopeLen), mats.steelBlue);
+        sideRail.position.set(outerEdgeX, (midY + nextY) * 0.5 + 0.72, flightMidZ);
+        sideRail.rotation.x = -slopeAng;
+        g.add(sideRail);
+      }
+    }
+  };
+
+  if (opts.leftStair) buildSideStaircase(-1);
+  if (opts.rightStair) buildSideStaircase(1);
+
   // Roof
   const roofY = 0.5 + totalH;
   if (roofType === 'gable') {
-    const roof = createGableRoof(depth + 2.2, 3.2, width + 2.0, roofMat);
+    const roof = createGableRoof(depth + 2.8, 3.2, width + 2.0, roofMat);
     roof.rotation.y = Math.PI / 2;
-    roof.position.y = roofY;
+    roof.position.set(0, roofY, balcD * 0.35);
     g.add(roof);
   } else if (roofType === 'hipped') {
-    const roof = createHippedRoof(width + 2.2, 3.6, depth + 2.4, roofMat);
-    roof.position.y = roofY;
+    const roof = createHippedRoof(width + 2.2, 3.6, depth + 2.8, roofMat);
+    roof.position.set(0, roofY, balcD * 0.35);
     g.add(roof);
   } else {
-    const parapet = new THREE.Mesh(new THREE.BoxGeometry(width + 0.6, 0.8, depth + 0.6), trimMat);
-    parapet.position.y = roofY + 0.4;
+    const parapet = new THREE.Mesh(new THREE.BoxGeometry(width + 0.6, 0.8, depth + balcD + 0.6), trimMat);
+    parapet.position.set(0, roofY + 0.4, balcD * 0.35);
     g.add(parapet);
   }
 
@@ -586,7 +1041,7 @@ function createGardenSala(mats: CampusMaterials): THREE.Group {
   return g;
 }
 
-// Helper: Cute low-poly parked car
+// Helper: Cute low-poly car (+X is front bumper, +Y up)
 function createLowPolyCar(colorHex: number, mats: CampusMaterials): THREE.Group {
   const g = new THREE.Group();
   const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.35, metalness: 0.25, flatShading: true });
@@ -597,6 +1052,24 @@ function createLowPolyCar(colorHex: number, mats: CampusMaterials): THREE.Group 
   const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.75, 1.5), mats.wallWhite);
   cabin.position.set(-0.15, 1.4, 0);
   g.add(cabin);
+
+  // Front windshield & rear window
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.58, 1.38), mats.blackGlossyGlass);
+  windshield.position.set(0.76, 1.38, 0);
+  const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 1.34), mats.blackGlossyGlass);
+  rearGlass.position.set(-1.06, 1.38, 0);
+  g.add(windshield, rearGlass);
+
+  // Front headlights (+X) & rear taillights (-X)
+  for (const lz of [-0.58, 0.58]) {
+    const headL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.22, 0.32), mats.lampGlowMat);
+    headL.position.set(1.71, 0.72, lz);
+    headL.userData.noShadow = true;
+    const tailL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.3), mats.heartRed);
+    tailL.position.set(-1.71, 0.74, lz);
+    tailL.userData.noShadow = true;
+    g.add(headL, tailL);
+  }
 
   const wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.28, 8);
   wheelGeo.rotateX(Math.PI / 2);
@@ -1176,7 +1649,13 @@ export function buildNangrongCampus(
     nightGlowMeshes: [],
     lampUnits: [],
     clickableGroups: [],
+    walkable: { floors: [], ramps: [], walls: [], seats: [] },
+    driveableCars: [],
+    interactiveFootball: null,
+    interactiveBasketballs: [],
+    interactiveVolleyballs: [],
   };
+  const W = handles.walkable;
 
   const addHalo = (
     parent: THREE.Object3D,
@@ -1763,7 +2242,7 @@ export function buildNangrongCampus(
     football.castShadow = true;
     g.add(football);
 
-    handles.sportBalls.push({
+    const fbEntry: AnimatedSportBall = {
       mesh: football,
       mode: 'rally',
       sport: 'football',
@@ -1784,7 +2263,18 @@ export function buildNangrongCampus(
       arcHeight: 0.9,
       speed: 1.55,
       progress: 0,
-    });
+    };
+    handles.sportBalls.push(fbEntry);
+    handles.interactiveFootball = {
+      ball: fbEntry,
+      courtCenterX: -6,
+      courtCenterZ: 48,
+      halfW: 32,
+      halfD: 18,
+      goalHalfSpanZ: 2.6,
+      floorY: 0.14,
+      homeLocalPos: new THREE.Vector3(0, 0.56, 0),
+    };
 
     const addFootballPlayer = (
       x: number,
@@ -1865,6 +2355,13 @@ export function buildNangrongCampus(
       tower.position.set(tx, 0, tz);
       enableShadows(tower);
       g.add(tower);
+    }
+
+    // Goalpost net colliders + floodlight tower bases
+    registerBoxWall(W, -28.65, 0, 1.3, 5.1, 0, 2.4, -6, 48);
+    registerBoxWall(W, 28.65, 0, 1.3, 5.1, 0, 2.4, -6, 48);
+    for (const [tx, tz] of [[-34.5, -20.5], [34.5, -20.5], [-34.5, 20.5], [34.5, 20.5]] as [number, number][]) {
+      registerBoxWall(W, tx, tz, 1.1, 1.1, 0, 4.0, -6, 48);
     }
 
     g.position.set(-6, 0, 48);
@@ -2052,6 +2549,14 @@ export function buildNangrongCampus(
       stand.position.set(cfg.x, 0, 72.1);
       enableShadows(stand);
       standsGroup.add(stand);
+
+      // Register walkable cheering stand podium, continuous 5-tier ramp, backdrop wall & open seat spots
+      registerBoxFloor(W, 0, 2.9, 5.5, 1.45, 0.25, cfg.x, 72.1, Math.PI);
+      registerRamp(W, 0, 3.78, 5.4, 0.72, 'z', 0.25, 0.14, cfg.x, 72.1, Math.PI);
+      registerRamp(W, 0, 0.01, standW, 4.66, 'z', 2.58, 0.25, cfg.x, 72.1, Math.PI);
+      registerBoxWall(W, 0, -2.42, standW, 0.4, 0.2, 4.8, cfg.x, 72.1, Math.PI);
+      registerSeat(W, `stand-${sIdx}-t0`, 'ที่นั่งสแตนด์เชียร์ (แถว 1)', 0.45, 0.34, 1.77, 0, cfg.x, 72.1, Math.PI);
+      registerSeat(W, `stand-${sIdx}-t2`, 'ที่นั่งสแตนด์เชียร์ (แถว 3)', -2.95, 1.38, -0.07, 0, cfg.x, 72.1, Math.PI);
     });
 
     tagClickable(standsGroup, 'cheering-stands', handles);
@@ -2190,11 +2695,21 @@ export function buildNangrongCampus(
       enableShadows(gazebo);
       tagClickable(gazebo, 'building-1', handles);
       scene.add(gazebo);
+
+      registerBoxFloor(W, 0, 0, 4.0, 5.6, 0.28, gx, 11.4);
+      registerBoxWall(W, 0, 0, 1.0, 4.3, 0.28, 1.3, gx, 11.4);
+      for (const [bx, yaw] of [[-1.06, Math.PI / 2], [1.06, -Math.PI / 2]] as [number, number][]) {
+        for (const bz of [-1.1, 1.1]) {
+          registerSeat(W, `gazebo-${gx}-${bx}-${bz}`, 'ที่นั่งซุ้มหน้าอาคาร 1', bx, 0.40, bz, yaw, gx, 11.4);
+        }
+      }
     }
   }
 
-  // 3.3 อาคารเรียน 1 (3 ชั้น หลังคากระเบื้อง + ภายในครบทั้ง 3 ชั้น)
+  // 3.3 อาคารเรียน 1 (3 ชั้น หลังคากระเบื้อง + ทางขึ้นซ้าย-ขวาครบทั้ง 3 ชั้น + เดินเข้าห้องได้)
   {
+    const b1Doors = [-13.6, -6.8, 0, 6.8, 13.6];
+    const b1Parts = [-10.2, -3.4, 3.4, 10.2];
     const b1 = createSchoolBuilding({
       width: 34,
       depth: 9,
@@ -2208,6 +2723,12 @@ export function buildNangrongCampus(
       stairTowers: true,
       emblemFront: true,
       showcase: true,
+      worldPos: [-6, 1],
+      walkable: W,
+      leftStair: true,
+      rightStair: true,
+      doorXsByFloor: [b1Doors, b1Doors, b1Doors],
+      partitionXsByFloor: [b1Parts, b1Parts, b1Parts],
     });
     buildBuilding1Interior(b1, mats, handles);
     b1.position.set(-6, 0, 1);
@@ -2216,8 +2737,10 @@ export function buildNangrongCampus(
     scene.add(b1);
   }
 
-  // 3.4 อาคารเรียน 2 (อาคารไม้ 2 ชั้น + ห้องนาฏศิลป์ + ห้องศิลปะใต้ห้องนาฏศิลป์ + ห้องดนตรีไทย 1)
+  // 3.4 อาคารเรียน 2 (อาคารไม้ 2 ชั้น + ทางขึ้นซ้าย-ขวาครบ 2 ชั้น + ห้องนาฏศิลป์ + ห้องศิลปะ + ห้องดนตรีไทย 1)
   {
+    const b2Doors = [-13.7, -7.2, -0.6, 5.9];
+    const b2Parts = [-10.45, -3.9, 2.65, 9.2];
     const b2 = createSchoolBuilding({
       width: 34,
       depth: 8.5,
@@ -2230,8 +2753,33 @@ export function buildNangrongCampus(
       mats,
       showcase: true,
       rightEndSplit: true,
+      worldPos: [-6, -14],
+      walkable: W,
+      leftStair: true,
+      rightStair: true,
+      doorXsByFloor: [[...b2Doors, 13.1], b2Doors],
+      partitionXsByFloor: [b2Parts, b2Parts],
     });
     buildBuilding2Interior(b2, mats, handles);
+
+    // Walkable connectors for Building 2 right-wing Art (y=0.24), Dance (y=2.45), & Thai Music 1 (y=4.80)
+    registerBoxFloor(W, 13.1, 0, 7.2, 8.2, 0.24, -6, -14);
+    registerRamp(W, 13.1, 4.15, 2.0, 0.9, 'z', 0.24, 0.74, -6, -14);
+    // Dance room deck + doorway bridge directly from Right Staircase Floor 1->2 rear mid-landing (y=2.34)
+    registerBoxFloor(W, 13.1, 0, 7.5, 8.3, 2.45, -6, -14);
+    const danceBridge = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 1.35), mats.wallWoodDark);
+    danceBridge.position.set(17.0, 2.34, -3.9);
+    b2.add(danceBridge);
+    registerRamp(W, 16.95, -3.7, 0.9, 1.35, 'x', 2.45, 2.34, -6, -14);
+    // Thai Music 1 deck (y=4.80) + 3 wooden steps rising from Floor 2 corridor (y=3.94)
+    registerBoxFloor(W, 13.1, 0, 7.5, 8.3, 4.80, -6, -14);
+    for (let s = 0; s < 3; s++) {
+      const mStep = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 1.4), mats.wallWoodDark);
+      mStep.position.set(8.85 + s * 0.42, 4.05 + s * 0.28, 3.4);
+      b2.add(mStep);
+    }
+    registerRamp(W, 9.25, 3.4, 1.35, 1.45, 'x', 3.94, 4.80, -6, -14);
+
     b2.position.set(-6, 0, -14);
     enableShadows(b2);
     tagClickable(b2, 'building-2', handles);
@@ -2467,10 +3015,13 @@ export function buildNangrongCampus(
       handles.waterfallSplashes.push({ mesh: gRipple, phase: 2.2 });
     }
 
-    wg.position.set(-13.8, 0, -7.95);
+    // Shift water garden slightly forward so it clears Building 2's walkable front balcony (-8.50) cleanly
+    wg.position.set(-13.8, 0, -6.95);
+    wg.scale.z = 0.85;
     enableShadows(wg);
     tagClickable(wg, 'building-2', handles);
     scene.add(wg);
+    registerBoxWall(W, -13.8, -6.95, 5.4, 2.4, 0, 2.5);
   }
 
   // 3.5 ลานคาเฟ่กั๋นเอ๋ง & น้ำตกจำลอง & ศาลาที่นั่ง 8 จุด & ต้นไม้ร่มรื่น
@@ -2529,8 +3080,27 @@ export function buildNangrongCampus(
       }
     };
 
-    // Main wing glass: front facing tent/courtyard, left facing waterfall, right wall
-    addCafeGlass(-3.4, 2.05, 1.04, 4.2, 2.75, 0.12);
+    // Main wing glass: front facing tent/courtyard split around 1.5m entrance doorway (x=-4.15..-2.65)
+    addCafeGlass(-5.0, 2.05, 1.04, 1.7, 2.75, 0.12);
+    addCafeGlass(-1.8, 2.05, 1.04, 1.7, 2.75, 0.12);
+    const doorTransom = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.65, 0.12), mats.clearGalleryGlass);
+    doorTransom.position.set(-3.4, 3.1, 1.04);
+    doorTransom.renderOrder = 2;
+    doorTransom.userData.noShadow = true;
+    const openCafeDoor = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.2, 0.08), mats.clearGalleryGlass);
+    openCafeDoor.position.set(-4.1, 1.5, 0.52);
+    openCafeDoor.rotation.y = Math.PI / 2 - 0.18;
+    openCafeDoor.renderOrder = 2;
+    openCafeDoor.userData.noShadow = true;
+    g.add(doorTransom, openCafeDoor);
+
+    // Wide wooden entry steps descending cleanly under the white tent to courtyard (y: 0.42 -> 0.14)
+    for (let s = 0; s < 2; s++) {
+      const cStep = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.14, 0.55), mats.wallWoodDark);
+      cStep.position.set(-3.4, 0.35 - s * 0.14, 1.32 + s * 0.55);
+      g.add(cStep);
+    }
+
     addCafeGlass(-5.84, 2.05, -1.6, 0.12, 2.75, 4.6);
     addCafeGlass(3.84, 2.05, -1.6, 0.12, 2.75, 4.6);
 
@@ -2541,6 +3111,27 @@ export function buildNangrongCampus(
 
     // Interior Cafe Gun-Eng details: seating tables, coffee bar counter, AC units, TVs
     buildCafeGunEngInterior(g, mats, handles);
+
+    // Register Cafe courtyard & indoor walkable floors, glass walls, counter, tables & 8 indoor seats
+    registerBoxFloor(W, -10.0, -0.6, 30.0, 20.8, 0.14, 6, -32);
+    registerBoxFloor(W, -1.0, -1.6, 9.6, 5.1, 0.42, 6, -32);
+    registerBoxFloor(W, 1.4, 2.8, 4.8, 5.6, 0.42, 6, -32);
+    registerRamp(W, -3.4, 1.6, 1.85, 1.25, 'z', 0.42, 0.14, 6, -32);
+    // Cafe glass walls + back wall
+    registerBoxWall(W, -1.0, -4.1, 9.6, 0.3, 0.4, 3.8, 6, -32);
+    registerBoxWall(W, -5.0, 1.04, 1.7, 0.22, 0.4, 3.4, 6, -32);
+    registerBoxWall(W, -1.8, 1.04, 1.7, 0.22, 0.4, 3.4, 6, -32);
+    registerBoxWall(W, -5.84, -1.6, 0.22, 4.9, 0.4, 3.4, 6, -32);
+    registerBoxWall(W, 3.84, 0.65, 0.22, 9.8, 0.4, 3.4, 6, -32);
+    registerBoxWall(W, -1.04, 3.3, 0.22, 4.6, 0.4, 3.4, 6, -32);
+    registerBoxWall(W, 1.4, 5.74, 4.6, 0.22, 0.4, 3.4, 6, -32);
+    // Coffee bar counter + indoor cafe table boxes & 8 indoor chairs
+    registerBoxWall(W, -2.4, -2.6, 4.35, 1.05, 0.4, 1.8, 6, -32);
+    for (const [tx, tz] of [[0.8, -1.6], [2.6, -1.6], [1.4, 1.6], [1.4, 3.8]] as [number, number][]) {
+      registerBoxWall(W, tx, tz, 0.9, 0.8, 0.4, 1.4, 6, -32);
+      registerSeat(W, `cafe-in-${tx}-${tz}-l`, 'ที่นั่งในคาเฟ่กั๋นเอ๋ง', tx - 0.72, 0.71, tz, Math.PI / 2, 6, -32);
+      registerSeat(W, `cafe-in-${tx}-${tz}-r`, 'ที่นั่งในคาเฟ่กั๋นเอ๋ง', tx + 0.72, 0.71, tz, -Math.PI / 2, 6, -32);
+    }
 
     // Cute white outdoor tent awning in front of Cafe Gun-Eng (from photo)
     const tentTop = new THREE.Mesh(new THREE.ConeGeometry(2.3, 1.1, 4), mats.wallWhite);
@@ -2698,6 +3289,9 @@ export function buildNangrongCampus(
       sala.position.set(sx, 0.14, sz);
       sala.scale.setScalar(0.82);
       g.add(sala);
+      registerBoxWall(W, sx, sz, 1.2, 1.2, 0.3, 1.5, 6, -32);
+      registerSeat(W, `sala-${sx}-${sz}-s`, 'ที่นั่งศาลานั่งเล่น', sx, 0.56, sz + 1.15, Math.PI, 6, -32);
+      registerSeat(W, `sala-${sx}-${sz}-n`, 'ที่นั่งศาลานั่งเล่น', sx, 0.56, sz - 1.15, 0, 6, -32);
     }
 
     // White picnic table sets in center-left garden of cafe courtyard
@@ -2705,6 +3299,8 @@ export function buildNangrongCampus(
       const tbl = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.75, 1.1), mats.wallWhite);
       tbl.position.set(tx, 0.5, tz);
       g.add(tbl);
+      registerBoxWall(W, tx, tz, 1.6, 1.1, 0.14, 1.2, 6, -32);
+      registerSeat(W, `picnic-${tx}-${tz}`, 'ที่นั่งโต๊ะสวนกั๋นเอ๋ง', tx, 0.44, tz + 0.92, Math.PI, 6, -32);
     }
 
     // Golden standing Buddha statue in front of Building 3 (south of Building 3 front road)
@@ -2717,6 +3313,7 @@ export function buildNangrongCampus(
     const sHead = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), mats.goldTrim);
     sHead.position.set(-10, 3.75, -9.2);
     g.add(sHead);
+    registerBoxWall(W, -10, -9.2, 3.2, 2.6, 0.14, 4.0, 6, -32);
 
     g.position.set(6, 0, -32);
     enableShadows(g);
@@ -2724,8 +3321,12 @@ export function buildNangrongCampus(
     scene.add(g);
   }
 
-  // 3.6 อาคาร 3 (สังคมศึกษา 3 ชั้น สีฟ้าอ่อน — ชั้น 1 หมวดสังคม/ธรรมะ/โบราณสถาน, ชั้น 2-3 ห้องเรียน 5 ห้อง)
+  // 3.6 อาคาร 3 (สังคมศึกษา 3 ชั้น สีฟ้าอ่อน — ทางขึ้นซ้าย-ขวาครบ 3 ชั้น + เดินเข้าห้องได้)
   {
+    const b3F0Doors = [-11.25, -2.0, 7.0, 13.75];
+    const b3F0Parts = [-6.5, 2.5, 11.5];
+    const b3UpperDoors = [-12.8, -6.4, 0, 6.4, 12.8];
+    const b3UpperParts = [-9.6, -3.2, 3.2, 9.6];
     const b3 = createSchoolBuilding({
       width: 32,
       depth: 8.5,
@@ -2738,6 +3339,12 @@ export function buildNangrongCampus(
       mats,
       stairTowers: true,
       showcase: true,
+      worldPos: [-4, -55],
+      walkable: W,
+      leftStair: true,
+      rightStair: true,
+      doorXsByFloor: [b3F0Doors, b3UpperDoors, b3UpperDoors],
+      partitionXsByFloor: [b3F0Parts, b3UpperParts, b3UpperParts],
     });
     buildBuilding3Interior(b3, mats, handles);
     b3.position.set(-4, 0, -55);
@@ -2746,8 +3353,14 @@ export function buildNangrongCampus(
     scene.add(b3);
   }
 
-  // 3.7 อาคาร 4 (ตึกคอมพิวเตอร์ 3 ชั้น สีฟ้าอ่อน — ขยายความยาวชิดบ้านพักครูจีน)
+  // 3.7 อาคาร 4 (ตึกคอมพิวเตอร์ 3 ชั้น สีฟ้าอ่อน — ทางขึ้นซ้าย-ขวาครบ 3 ชั้น + เดินเข้าห้องได้)
   {
+    const b4F0Doors = [-17.5, -10.5, -3.5, 3.5, 10.5, 17.5];
+    const b4F0Parts = [-14, -7, 0, 7, 14];
+    const b4F1Doors = [-18.375, -13.125, -7.875, -2.625, 2.625, 7.875, 13.125, 18.375];
+    const b4F1Parts = [-15.75, -10.5, -5.25, 0, 5.25, 10.5, 15.75];
+    const b4F2Doors = [-16.8, -8.4, 0, 8.4, 16.8];
+    const b4F2Parts = [-12.6, -4.2, 4.2, 12.6];
     const b4 = createSchoolBuilding({
       width: 42,
       depth: 8.5,
@@ -2759,6 +3372,12 @@ export function buildNangrongCampus(
       roofType: 'gable',
       mats,
       showcase: true,
+      worldPos: [-9, -84.5],
+      walkable: W,
+      leftStair: true,
+      rightStair: true,
+      doorXsByFloor: [b4F0Doors, b4F1Doors, b4F2Doors],
+      partitionXsByFloor: [b4F0Parts, b4F1Parts, b4F2Parts],
     });
     buildBuilding4Interior(b4, mats, handles);
     b4.position.set(-9, 0, -84.5);
@@ -2846,10 +3465,14 @@ export function buildNangrongCampus(
       [5.5, 1.7],
       [8.2, -1.6],
     ];
+    registerBoxFloor(W, 0, 0, 19.6, 8.8, 0.24, 1.2, -68.5);
     for (const [tx, tz] of tableSpots) {
       const tableSet = createRoundTableSet(mats);
       tableSet.position.set(tx, 0.24, tz);
       plaza.add(tableSet);
+      registerBoxWall(W, tx, tz, 1.65, 1.65, 0.24, 1.4, 1.2, -68.5);
+      registerSeat(W, `sundew-${tx}-${tz}-n`, 'ที่นั่งลานคาเฟ่ซันดิว', tx, 0.48, tz - 1.12, 0, 1.2, -68.5);
+      registerSeat(W, `sundew-${tx}-${tz}-s`, 'ที่นั่งลานคาเฟ่ซันดิว', tx, 0.48, tz + 1.12, Math.PI, 1.2, -68.5);
     }
 
     // Warm garden lamp posts along Sundew Cafe plaza (cleanly spaced clear of trees)
@@ -2938,10 +3561,13 @@ export function buildNangrongCampus(
     }
 
     // Two wooden benches
+    registerBoxFloor(W, 0, 0, 13, 7.5, 0.26, -47, 26);
     for (const bx of [-2.4, 0.8]) {
       const bench = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 0.8), mats.wallWoodDark);
       bench.position.set(bx, 0.5, -1.8);
       g.add(bench);
+      registerBoxWall(W, bx, -1.8, 2.2, 0.8, 0.26, 1.0, -47, 26);
+      registerSeat(W, `heart-bench-${bx}`, 'ม้านั่งจุดเช็คอินหัวใจ', bx, 0.51, -1.8, 0, -47, 26);
     }
 
     g.position.set(-47, 0, 26);
@@ -2984,7 +3610,7 @@ export function buildNangrongCampus(
     dome2Ball.position.set(1.0, 0.53, 0);
     g.add(dome2Ball);
 
-    handles.sportBalls.push({
+    const dome2BallEntry: AnimatedSportBall = {
       mesh: dome2Ball,
       mode: 'rally',
       sport: 'basketball',
@@ -3003,6 +3629,24 @@ export function buildNangrongCampus(
       arcHeight: 1.35,
       speed: 1.45,
       progress: 0.2,
+    };
+    handles.sportBalls.push(dome2BallEntry);
+    const [d2H1x, d2H1z] = transformXZ(1.0, -8.32, -40, 5, Math.PI / 2);
+    const [d2H2x, d2H2z] = transformXZ(1.0, 8.32, -40, 5, Math.PI / 2);
+    const [d2MinX, d2MinZ] = transformXZ(-5.25, -10, -40, 5, Math.PI / 2);
+    const [d2MaxX, d2MaxZ] = transformXZ(7.25, 10, -40, 5, Math.PI / 2);
+    handles.interactiveBasketballs.push({
+      ball: dome2BallEntry,
+      courtMinX: Math.min(d2MinX, d2MaxX),
+      courtMaxX: Math.max(d2MinX, d2MaxX),
+      courtMinZ: Math.min(d2MinZ, d2MaxZ),
+      courtMaxZ: Math.max(d2MinZ, d2MaxZ),
+      floorY: 0.25,
+      hoopsWorld: [
+        [d2H1x, 2.88, d2H1z],
+        [d2H2x, 2.88, d2H2z],
+      ],
+      homeLocalPos: new THREE.Vector3(1.0, 0.53, 0),
     });
 
     const dome2Players: [number, number, number, number, number][] = [
@@ -3036,11 +3680,15 @@ export function buildNangrongCampus(
     });
 
     // Blue tiered bleachers moved to opposite side (-X local -> +Z front road side)
+    registerBoxFloor(W, 0, 0, spanW + 1, len + 1, 0.20, -40, 5, Math.PI / 2);
     for (let tier = 0; tier < 3; tier++) {
       const seat = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.45, 18), mats.steelBlue);
       seat.position.set(-6.0 - tier * 1.1, 0.45 + tier * 0.55, 0);
       g.add(seat);
     }
+    registerRamp(W, -7.1, 0, 3.3, 18, 'x', 1.78, 0.58, -40, 5, Math.PI / 2);
+    registerSeat(W, 'dome2-seat-0', 'อัฒจันทร์โดม 2', -6.0, 0.44, 0, Math.PI / 2, -40, 5, Math.PI / 2);
+    registerSeat(W, 'dome2-seat-1', 'อัฒจันทร์โดม 2', -7.1, 0.99, 4.2, Math.PI / 2, -40, 5, Math.PI / 2);
 
     // Spectators cheering from Dome 2 bleachers
     for (const [sz, tier, col] of [
@@ -3299,9 +3947,13 @@ export function buildNangrongCampus(
     scene.add(g);
   }
 
-  // 4.3 อาคาร 5 (7 ชั้น สีอิฐเข้ม — ชั้น 1 ประชุม, ชั้น 2 แลปวิทย์+ดาราศาสตร์, ชั้น 3 หมวดวิทย์+4ห้อง, ชั้น 4-7 ห้องละ 5 ห้อง)
+  // 4.3 อาคาร 5 (7 ชั้น สีอิฐเข้ม — ทางขึ้นฝั่งขวาขึ้นได้ครบชั้น 1,2,3,4,5,6,7 + เดินเข้าห้องได้)
   {
     const g = new THREE.Group();
+    const b5ConfDoors = [-7.5, 1.5];
+    const b5F2Doors = [-7.15, 1.35];
+    const b5UpperDoors = [-9.7, -6.3, -2.9, 0.5, 3.9];
+    const b5UpperParts = [-8.0, -4.6, -1.2, 2.2];
     const b5 = createSchoolBuilding({
       width: 24,
       depth: 10.5,
@@ -3314,23 +3966,45 @@ export function buildNangrongCampus(
       mats,
       stairTowers: false,
       showcase: true,
+      worldPos: [-40, -20.5],
+      walkable: W,
+      leftStair: false,
+      rightStair: true,
+      rightShaftPassage: true,
+      doorXsByFloor: [
+        b5ConfDoors,
+        b5F2Doors,
+        b5UpperDoors,
+        b5UpperDoors,
+        b5UpperDoors,
+        b5UpperDoors,
+        b5UpperDoors,
+      ],
+      partitionXsByFloor: [[], [-2.9], b5UpperParts, b5UpperParts, b5UpperParts, b5UpperParts, b5UpperParts],
     });
     buildBuilding5Interior(b5, mats, handles);
     g.add(b5);
 
-    // Tall stairwell / elevator shaft on right side
-    const shaft = new THREE.Mesh(new THREE.BoxGeometry(5.2, 24.5, 11.4), mats.wallCream);
-    shaft.position.set(8.5, 12.25, 0.2);
+    // Tall stairwell / elevator core on right side (kept cleanly behind z=+3.45 so lobby & walkway z=+3.45..+6.50 are 100% open across all 7 floors)
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(5.2, 24.5, 8.9), mats.wallCream);
+    shaft.position.set(8.5, 12.25, -1.0);
     g.add(shaft);
+    registerBoxWall(W, 8.5, -1.0, 5.2, 8.9, 0.5, 24.5, -40, -20.5);
 
-    // Glowing lobby windows & floor lights on all 7 floors of the right-side stairwell shaft (OFF in evening, ON at night)
+    for (const px of [6.15, 10.85]) {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(0.45, 22.8, 0.45), mats.wallCream);
+      pier.position.set(px, 11.9, 5.55);
+      g.add(pier);
+    }
+
+    // Elevator lobby glass panels & floor lights on all 7 floors facing the open right lobby corridor
     for (let f = 0; f < 7; f++) {
       const fy = 0.5 + f * 3.1 + 1.6;
-      const lobbyFront = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.15, 0.2), mats.schoolBuildingWindowMat);
-      lobbyFront.position.set(8.5, fy, 5.92);
+      const lobbyFront = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.15, 0.16), mats.schoolBuildingWindowMat);
+      lobbyFront.position.set(8.5, fy, 3.5);
       g.add(lobbyFront);
       const lobbyLamp = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.1, 0.16), mats.schoolBuildingLightMat);
-      lobbyLamp.position.set(8.5, fy + 0.72, 5.96);
+      lobbyLamp.position.set(8.5, fy + 1.25, 4.65);
       lobbyLamp.userData.noShadow = true;
       g.add(lobbyLamp);
     }
@@ -3344,14 +4018,14 @@ export function buildNangrongCampus(
     topSignLight.userData.noShadow = true;
     g.add(topSignLight);
 
-    // 6th-floor right-side "โรงเรียนนางรอง" blue sign (ชั้น 6 ด้านขวาของอาคาร 5)
-    const right6FrontSign = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.45, 0.22), mats.bldg5SignMat);
-    right6FrontSign.position.set(8.5, 17.55, 5.96);
+    // 6th-floor right-side "โรงเรียนนางรอง" blue sign mounted on outer lobby spandrel beam above Floor 6 walkway
+    const right6FrontSign = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.15, 0.22), mats.bldg5SignMat);
+    right6FrontSign.position.set(8.5, 18.9, 6.48);
     g.add(right6FrontSign);
 
     const right6SideSign = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.7, 0.22), mats.bldg5SignMat);
     right6SideSign.rotation.y = Math.PI / 2;
-    right6SideSign.position.set(11.16, 17.55, 0.2);
+    right6SideSign.position.set(11.16, 17.55, -1.0);
     g.add(right6SideSign);
 
     // Central gold emblem
@@ -3429,6 +4103,39 @@ export function buildNangrongCampus(
   };
 
   buildOneStoryUnit('council-room', -48.5, -40, 7.5, 6.2, mats.wallCream, mats.roofMaroon);
+
+  // 4.4.5 ตู้กดน้ำดื่ม น้ำโค้ก และขนม 3 ตู้ (ด้านซ้ายของห้องสภา หันหน้าออกสู่ถนน)
+  {
+    const vmGroup = new THREE.Group();
+    const vmPad = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.14, 5.3), mats.plazaTile);
+    vmPad.position.set(0, 0.07, 0);
+    vmGroup.add(vmPad);
+
+    const vmCanopy = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.14, 5.4), mats.roofLightBlueAwning);
+    vmCanopy.position.set(-0.08, 2.38, 0);
+    vmGroup.add(vmCanopy);
+
+    const specs: { z: number; bodyMat: THREE.Material; frontMat: THREE.Material }[] = [
+      { z: -1.6, bodyMat: mats.steelBlue, frontMat: mats.vendingWaterMat },
+      { z: 0.0, bodyMat: mats.heartRed, frontMat: mats.vendingColaMat },
+      { z: 1.6, bodyMat: mats.wallMatteBlack, frontMat: mats.vendingSnackMat },
+    ];
+    for (const sp of specs) {
+      const cabinet = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.98, 1.15), sp.bodyMat);
+      cabinet.position.set(0.06, 1.13, sp.z);
+      const front = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.78, 1.02), sp.frontMat);
+      front.position.set(-0.42, 1.15, sp.z);
+      front.userData.noShadow = true;
+      const tray = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.85), mats.wallMatteBlack);
+      tray.position.set(-0.44, 0.42, sp.z);
+      vmGroup.add(cabinet, front, tray);
+    }
+
+    vmGroup.position.set(-53.25, 0, -40);
+    enableShadows(vmGroup);
+    tagClickable(vmGroup, 'council-room', handles);
+    scene.add(vmGroup);
+  }
   {
     const bank = buildOneStoryUnit('school-bank', -39, -40, 7.5, 6.2, mats.wallWhite, mats.pinkBankMat, true);
     const bankSign = new THREE.Mesh(new THREE.BoxGeometry(6.6, 1.35, 0.22), mats.schoolBankSignMat);
@@ -3628,6 +4335,8 @@ export function buildNangrongCampus(
         const bench = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.42, 1.85), mats.wallWoodDark);
         bench.position.set(1.55, 0.32, bz);
         wg.add(bench);
+        registerBoxWall(W, 1.55, bz, 0.7, 1.85, 0, 0.7, -67.8, 22.0, 0);
+        registerSeat(W, `west-garden-bench-${bz}`, 'ม้านั่งสวนข้างโรงเรียน', 1.55, 0.53 - 0.24, bz, Math.PI / 2, -67.8, 22.0, 0);
       }
 
       wg.position.set(-67.8, 0, 22.0);
@@ -3884,9 +4593,14 @@ export function buildNangrongCampus(
     hallFloor.position.set(0, 0.56, -2.5);
     g.add(hallFloor);
 
-    // Central red cinema carpet aisle leading toward the stage
-    const hallCarpet = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.04, 11.8), mats.roofMaroon);
-    hallCarpet.position.set(0, 0.65, -0.7);
+    // Open entryway foyer floor bridging steps (z=10.95) into auditorium hall (z=4.75)
+    const foyerFloor = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.16, 6.2), mats.wallWoodDark);
+    foyerFloor.position.set(0, 0.56, 7.85);
+    g.add(foyerFloor);
+
+    // Central red cinema carpet aisle leading from foyer doorway toward the stage
+    const hallCarpet = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.04, 15.9), mats.roofMaroon);
+    hallCarpet.position.set(0, 0.65, 2.45);
     g.add(hallCarpet);
 
     // Solid light-brick back wall adjoining the Table Tennis Arena (local z = -10.12 -> world x = 38.62)
@@ -3898,7 +4612,7 @@ export function buildNangrongCampus(
     backGableWall.position.set(0, 7.0, -10.12);
     g.add(backGableWall);
 
-    // Light-brick front partition walls flanking the portico entrance
+    // Light-brick front partition walls flanking the wide open foyer doorway (x = -2.0..+2.0 open)
     for (const fx of [-6.05, 6.05]) {
       const fWall = new THREE.Mesh(new THREE.BoxGeometry(5.4, 6.5, 0.28), mats.wallPeachBrick);
       fWall.position.set(fx, 3.75, 5.12);
@@ -3925,7 +4639,6 @@ export function buildNangrongCampus(
       longGlass.position.set(sideX, 4.18, -2.5);
       longGlass.userData.noShadow = true;
       g.add(dado, longGlass);
-      // Slim light-brick vertical window mullions along glass side walls
       for (let mz = -8.2; mz <= 3.2; mz += 2.85) {
         const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.22, 5.5, 0.22), mats.wallPeachBrick);
         mullion.position.set(sideX, 4.18, mz);
@@ -3933,9 +4646,12 @@ export function buildNangrongCampus(
       }
     }
 
-    // Giant LED Cinema Screen mounted cleanly on the back wall adjoining the Table Tennis Arena (zero blocks in front of stage)
+    // Giant LED Cinema Screen mounted cleanly on the back wall adjoining the Table Tennis Arena
     const stageDeck = new THREE.Mesh(new THREE.BoxGeometry(15.0, 0.42, 3.0), mats.wallWoodDark);
     stageDeck.position.set(0, 0.82, -8.35);
+    // Low front stage step connecting hall floor (0.64) to stageDeck (1.03)
+    const stageStep = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.2, 0.65), mats.wallWoodDark);
+    stageStep.position.set(0, 0.74, -6.55);
     const ledBezel = new THREE.Mesh(new THREE.BoxGeometry(13.8, 5.25, 0.22), mats.roofMatteBlack);
     ledBezel.position.set(0, 4.18, -9.76);
     const ledGoldFrame = new THREE.Mesh(new THREE.BoxGeometry(14.0, 5.42, 0.14), mats.goldTrim);
@@ -3943,9 +4659,9 @@ export function buildNangrongCampus(
     const ledMovieScreen = new THREE.Mesh(new THREE.BoxGeometry(13.2, 4.8, 0.08), mats.movieScreenMat);
     ledMovieScreen.position.set(0, 4.18, -9.6);
     ledMovieScreen.userData.noShadow = true;
-    g.add(stageDeck, ledGoldFrame, ledBezel, ledMovieScreen);
+    g.add(stageDeck, stageStep, ledGoldFrame, ledBezel, ledMovieScreen);
 
-    // Stage speaker towers flanking the giant LED screen (well clear of screen width)
+    // Stage speaker towers flanking the giant LED screen
     for (const sx of [-7.55, 7.55]) {
       const speaker = new THREE.Mesh(new THREE.BoxGeometry(0.8, 3.3, 0.62), mats.roofMatteBlack);
       speaker.position.set(sx, 2.95, -9.4);
@@ -3954,7 +4670,6 @@ export function buildNangrongCampus(
       g.add(speaker, spkTrim);
     }
 
-    // Cinema screen & interior auditorium glow lights so seats and LED screen read clearly through glossy black glass
     const cinemaScreenGlow = new THREE.PointLight(0x7dd3fc, 15, 24, 1.25);
     cinemaScreenGlow.position.set(0, 4.2, -5.6);
     cinemaScreenGlow.castShadow = false;
@@ -3977,9 +4692,39 @@ export function buildNangrongCampus(
         seatBack.position.set(blockX, 0.64 + 0.52, rz + 0.26);
         g.add(seatBench, seatBack);
 
-        // Seated spectators watching the big LED screen (-Z direction), all at the exact same floor level
+        // Collider for each bench row & backrest so explorer walks cleanly down the aisle and row gaps
+        registerBoxWall(W, blockX, rz + 0.02, 5.2, 0.9, 0.5, 1.65, 28.5, 7.8, -Math.PI / 2);
+
+        // Register aisle-side empty seat in every row + unoccupied row gaps
+        registerSeat(
+          W,
+          `aud-aisle-${rIdx}-${side}`,
+          'ที่นั่งหอประชุมการเวก',
+          blockX - side * 2.15,
+          0.99 - 0.24,
+          rz - 0.18,
+          Math.PI,
+          28.5,
+          7.8,
+          -Math.PI / 2
+        );
+
         for (const sxOff of [-1.7, 0.0, 1.65]) {
-          if ((rIdx + (sxOff > 0 ? 1 : 0)) % 4 === 3) continue;
+          if ((rIdx + (sxOff > 0 ? 1 : 0)) % 4 === 3) {
+            registerSeat(
+              W,
+              `aud-row-${rIdx}-${side}-${sxOff}`,
+              'ที่นั่งหอประชุมการเวก',
+              blockX + sxOff,
+              0.99 - 0.24,
+              rz - 0.18,
+              Math.PI,
+              28.5,
+              7.8,
+              -Math.PI / 2
+            );
+            continue;
+          }
           const stud = new THREE.Group();
           const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.48, 0.26), mats.wallWhite);
           torso.position.y = 0.24;
@@ -4001,13 +4746,18 @@ export function buildNangrongCampus(
     hallRoof.position.set(0, 7.0, -2.5);
     g.add(hallRoof);
 
-    // Orange-brick Thai front portico & ornate royal entrance (+Z local -> faces Building 1 / Promenade)
-    // Layered cleanly with explicit Z-offsets so zero co-planar faces or gable intersections cause flicker
-    const porch = new THREE.Mesh(new THREE.BoxGeometry(15, 5.0, 5.2), mats.wallPeachBrick);
-    porch.position.set(0, 2.75, 7.5); // front face at z = 10.10, top at y = 5.25
-    g.add(porch);
+    // Split Orange-brick Thai front portico wings leaving central open walk-through foyer (x = -2.0..+2.0)
+    for (const px of [-4.75, 4.75]) {
+      const porchWing = new THREE.Mesh(new THREE.BoxGeometry(5.5, 5.0, 5.2), mats.wallPeachBrick);
+      porchWing.position.set(px, 2.75, 7.5);
+      g.add(porchWing);
+      registerBoxWall(W, px, 7.5, 5.5, 5.2, 0.5, 5.5, 28.5, 7.8, -Math.PI / 2);
+    }
+    const porchFoyerHeader = new THREE.Mesh(new THREE.BoxGeometry(4.0, 1.75, 5.2), mats.wallPeachBrick);
+    porchFoyerHeader.position.set(0, 4.38, 7.5);
+    g.add(porchFoyerHeader);
 
-    // Wide stepped ceremonial entrance stairs descending cleanly outside plinth (z = 11.00)
+    // Wide stepped ceremonial entrance stairs descending cleanly outside plinth
     for (const [stW, stZ, stH, stD] of [
       [7.4, 11.3, 0.38, 0.6],
       [6.8, 11.9, 0.25, 0.6],
@@ -4027,44 +4777,47 @@ export function buildNangrongCampus(
       g.add(bal, lotusBase, lotusBud);
     }
 
-    // Grand central arched Thai double entrance doors (distinct Z layers, zero coplanar overlap)
+    // Grand central arched Thai double entrance doors swung OPEN inward so players can walk right in!
     const portalFrame = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.85, 0.16), mats.goldTrim);
-    portalFrame.position.set(0, 2.45, 10.18); // spans 10.10..10.26
+    portalFrame.position.set(0, 2.45, 10.18);
     const portalArch = new THREE.Mesh(new THREE.ConeGeometry(2.2, 1.05, 4), mats.goldTrim);
     portalArch.rotation.y = Math.PI / 4;
     portalArch.scale.set(1.2, 1.0, 0.14);
     portalArch.position.set(0, 4.46, 10.24);
     const portalSpire = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.72, 6), mats.goldTrim);
     portalSpire.position.set(0, 5.15, 10.28);
-    const teakDoor = new THREE.Mesh(new THREE.BoxGeometry(3.5, 2.95, 0.12), mats.wallWoodDark);
-    teakDoor.position.set(0, 1.98, 10.30); // y: 0.505..3.455, z: 10.24..10.36
-    const doorSeam = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.9, 0.08), mats.goldTrim);
-    doorSeam.position.set(0, 1.98, 10.38);
+    for (const side of [-1, 1]) {
+      const teakLeaf = new THREE.Mesh(new THREE.BoxGeometry(1.72, 2.95, 0.12), mats.wallWoodDark);
+      teakLeaf.position.set(side * 1.88, 2.12, 9.45);
+      teakLeaf.rotation.y = side * (Math.PI / 2 - 0.12);
+      const trimLeaf = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.8, 0.06), mats.goldTrim);
+      trimLeaf.position.set(side * 1.82, 2.12, 9.45);
+      trimLeaf.rotation.y = side * (Math.PI / 2 - 0.12);
+      g.add(teakLeaf, trimLeaf);
+    }
     const doorTransom = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.6, 0.12), mats.lampGlowMat);
-    doorTransom.position.set(0, 3.86, 10.30); // y: 3.56..4.16 (strictly above teakDoor)
+    doorTransom.position.set(0, 3.86, 10.30);
     doorTransom.userData.noShadow = true;
-    g.add(portalFrame, portalArch, portalSpire, teakDoor, doorSeam, doorTransom);
+    g.add(portalFrame, portalArch, portalSpire, doorTransom);
 
     // Decorative Thai Lai Kanok frieze plaques & golden-framed side windows flanking entrance
     for (const sideX of [-4.6, 4.6]) {
       const panelFrame = new THREE.Mesh(new THREE.BoxGeometry(3.1, 2.4, 0.12), mats.goldTrim);
-      panelFrame.position.set(sideX, 2.45, 10.16); // spans 10.10..10.22
+      panelFrame.position.set(sideX, 2.45, 10.16);
       const thaiRelief = new THREE.Mesh(new THREE.BoxGeometry(2.85, 1.0, 0.08), mats.thaiPatternMat);
-      thaiRelief.position.set(sideX, 1.82, 10.25); // y: 1.32..2.32, z: 10.21..10.29
+      thaiRelief.position.set(sideX, 1.82, 10.25);
       const sideGlowWin = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.9, 0.08), mats.windowGlass);
-      sideGlowWin.position.set(sideX, 2.98, 10.25); // y: 2.53..3.43 (strictly above thaiRelief)
+      sideGlowWin.position.set(sideX, 2.98, 10.25);
       g.add(panelFrame, thaiRelief, sideGlowWin);
     }
 
-    // Full-width cream & gold Thai Lai Kanok beam band across top of front portico
     const thaiHeaderBand = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.52, 0.22), mats.thaiPatternMat);
-    thaiHeaderBand.position.set(0, 4.96, 10.22); // y: 4.70..5.22
+    thaiHeaderBand.position.set(0, 4.96, 10.22);
     g.add(thaiHeaderBand);
 
-    // Symmetrical Thai lotus-capped portico pillars (clear of plinth top y = 0.50 & wall z = 10.10)
     for (const px of [-5.8, -2.7, 2.7, 5.8]) {
       const ped = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.36, 0.76), mats.goldTrim);
-      ped.position.set(px, 0.68, 10.52); // bottom at 0.50 flush on plinth
+      ped.position.set(px, 0.68, 10.52);
       const col = new THREE.Mesh(new THREE.BoxGeometry(0.48, 3.88, 0.48), mats.wallWhite);
       col.position.set(px, 2.8, 10.52);
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.26, 0.4, 8), mats.goldTrim);
@@ -4075,18 +4828,15 @@ export function buildNangrongCampus(
       g.add(ped, col, cap, bracket);
     }
 
-    // Tiered Thai gable roofs strictly separated in Z so gables never slice through one another
     const porchRoof1 = createGableRoof(17, 3.2, 5.6, mats.roofOrangeTile);
-    porchRoof1.position.set(0, 5.26, 7.5); // spans z = 4.70..10.30
+    porchRoof1.position.set(0, 5.26, 7.5);
     g.add(porchRoof1);
 
-    // Projecting front lower portico canopy over central entrance, sitting strictly ahead of porchRoof1 gable face
     const porchRoof2 = createGableRoof(8.0, 2.15, 1.5, mats.roofOrangeTile);
-    porchRoof2.position.set(0, 4.55, 11.28); // spans z = 10.53..12.03 (cleanly ahead of tymp1/barge1 at 10.36..10.48)
+    porchRoof2.position.set(0, 4.55, 11.28);
     g.add(porchRoof2);
 
     const addThaiGableOrnament = (gw: number, gh: number, baseY: number, frontZ: number) => {
-      // Triangular Thai patterned tympanum (หน้าบันลายไทย) placed proud of gable roof face
       const tympShape = new THREE.Shape();
       tympShape.moveTo(-gw * 0.44, 0.14);
       tympShape.lineTo(gw * 0.44, 0.14);
@@ -4102,7 +4852,6 @@ export function buildNangrongCampus(
       emblem.position.set(0, baseY + gh * 0.36, frontZ + 0.14);
       g.add(emblem);
 
-      // Sloped golden Bai Raka / Panlom bargeboards cleanly in front of tympanum
       const hw = gw / 2;
       const slopeLen = Math.hypot(hw + 0.2, gh);
       const slopeAng = Math.atan2(gh, hw + 0.2);
@@ -4118,7 +4867,6 @@ export function buildNangrongCampus(
         g.add(hangHong);
       }
 
-      // Soaring golden Chofa (ช่อฟ้า) spire at the gable apex
       const chofaBase = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 0.55, 6), mats.goldTrim);
       chofaBase.position.set(0, baseY + gh + 0.18, frontZ + 0.14);
       chofaBase.rotation.x = 0.22;
@@ -4131,7 +4879,6 @@ export function buildNangrongCampus(
     addThaiGableOrnament(17, 3.2, 5.26, 10.3);
     addThaiGableOrnament(8.0, 2.15, 4.55, 12.03);
 
-    // Portico ceiling warm light strip + 2 hanging golden Thai lanterns
     const audLight = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.12, 0.24), mats.buildingLightMat);
     audLight.position.set(0, 4.42, 11.15);
     audLight.userData.noShadow = true;
@@ -4143,6 +4890,20 @@ export function buildNangrongCampus(
       g.add(lantern);
       addHalo(g, lx, 4.08, 11.25, 0.78, mats.haloWarmMat);
     }
+
+    // Walkable Floors, Steps & Outer Perimeter Walls for Karawik Auditorium
+    registerRamp(W, 0, 11.8, 6.8, 2.0, 'z', 0.64, 0.12, 28.5, 7.8, -Math.PI / 2);
+    registerBoxFloor(W, 0, 7.85, 4.2, 6.2, 0.64, 28.5, 7.8, -Math.PI / 2);
+    registerBoxFloor(W, 0, -2.5, 17.4, 15.4, 0.64, 28.5, 7.8, -Math.PI / 2);
+    registerRamp(W, 0, -6.5, 5.4, 0.9, 'z', 1.03, 0.64, 28.5, 7.8, -Math.PI / 2);
+    registerBoxFloor(W, 0, -8.35, 15.0, 3.0, 1.03, 28.5, 7.8, -Math.PI / 2);
+    registerBoxWall(W, 0, -10.12, 17.6, 0.45, 0, 7.0, 28.5, 7.8, -Math.PI / 2);
+    registerBoxWall(W, -8.66, -2.5, 0.45, 15.2, 0, 7.0, 28.5, 7.8, -Math.PI / 2);
+    registerBoxWall(W, 8.66, -2.5, 0.45, 15.2, 0, 7.0, 28.5, 7.8, -Math.PI / 2);
+    registerBoxWall(W, -6.05, 5.12, 5.4, 0.45, 0, 7.0, 28.5, 7.8, -Math.PI / 2);
+    registerBoxWall(W, 6.05, 5.12, 5.4, 0.45, 0, 7.0, 28.5, 7.8, -Math.PI / 2);
+    registerBoxWall(W, -7.55, -9.4, 0.9, 0.7, 0.64, 4.7, 28.5, 7.8, -Math.PI / 2);
+    registerBoxWall(W, 7.55, -9.4, 0.9, 0.7, 0.64, 4.7, 28.5, 7.8, -Math.PI / 2);
 
     g.rotation.y = -Math.PI / 2;
     g.position.set(28.5, 0, 7.8);
@@ -4300,7 +5061,7 @@ export function buildNangrongCampus(
     scene.add(g);
   }
 
-  // 5.2 ห้องสมุด (ยืดความยาวเชื่อมต่อยาวไปจนถึงด้านหลังตึกอุตสาหกรรม + มองทะลุหน้าต่างเห็นชั้นหนังสือและโต๊ะอ่านหนังสือ)
+  // 5.2 ห้องสมุด (มีทางเข้าฝั่งใต้และฝั่งตะวันตก เดินเข้าไปอ่านหนังสือและนั่งเก้าอี้ได้จริง)
   {
     const g = new THREE.Group();
     const w = 6.8;
@@ -4310,33 +5071,70 @@ export function buildNangrongCampus(
     plinth.position.y = 0.18;
     g.add(plinth);
 
-    // Warm interior hardwood floor
+    // Warm interior hardwood floor (top y = 0.46)
     const libFloor = new THREE.Mesh(new THREE.BoxGeometry(w - 0.2, 0.12, d - 0.2), mats.wallWoodDark);
     libFloor.position.y = 0.4;
     g.add(libFloor);
 
-    // Solid light-brick North & South end walls
-    for (const ez of [-d / 2 + 0.15, d / 2 - 0.15]) {
-      const endWall = new THREE.Mesh(new THREE.BoxGeometry(w, 4.1, 0.3), mats.wallPeachBrick);
-      endWall.position.set(0, 2.4, ez);
-      g.add(endWall);
+    // Solid light-brick North end wall; South end wall has wide open entrance doorway (x = -1.1..+1.1)
+    const northWall = new THREE.Mesh(new THREE.BoxGeometry(w, 4.1, 0.3), mats.wallPeachBrick);
+    northWall.position.set(0, 2.4, -d / 2 + 0.15);
+    g.add(northWall);
+    for (const sx of [-2.25, 2.25]) {
+      const southSide = new THREE.Mesh(new THREE.BoxGeometry(2.3, 4.1, 0.3), mats.wallPeachBrick);
+      southSide.position.set(sx, 2.4, d / 2 - 0.15);
+      g.add(southSide);
     }
+    const southHeader = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.35, 0.3), mats.wallPeachBrick);
+    southHeader.position.set(0, 3.78, d / 2 - 0.15);
+    g.add(southHeader);
+    // South entry stairs + ramp
+    for (let st = 0; st < 2; st++) {
+      const sMesh = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.16, 0.52), mats.plazaTile);
+      sMesh.position.set(0, 0.24 - st * 0.12, d / 2 + 0.45 + st * 0.45);
+      g.add(sMesh);
+    }
+    registerRamp(W, 0, d / 2 + 0.65, 2.6, 1.25, 'z', 0.46, 0.1, 21.0, -18.5);
 
-    // Low dado walls, upper header beam & clear transparent glass bays along West & East facades
-    for (const sx of [-w / 2 + 0.14, w / 2 - 0.14]) {
-      const dado = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.88, d), mats.wallPeachBrick);
-      dado.position.set(sx, 0.88, 0);
-      const header = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.72, d), mats.wallPeachBrick);
-      header.position.set(sx, 4.08, 0);
-      const clearWin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.45, d - 0.8), mats.clearGalleryGlass);
-      clearWin.position.set(sx, 2.55, 0);
-      clearWin.userData.noShadow = true;
-      g.add(dado, header, clearWin);
+    // East wall full clear panoramic window; West wall leaves open walk-in doorway at z = 1.0..3.2
+    const eastDado = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.88, d), mats.wallPeachBrick);
+    eastDado.position.set(w / 2 - 0.14, 0.88, 0);
+    const eastHeader = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.72, d), mats.wallPeachBrick);
+    eastHeader.position.set(w / 2 - 0.14, 4.08, 0);
+    const eastWin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.45, d - 0.8), mats.clearGalleryGlass);
+    eastWin.position.set(w / 2 - 0.14, 2.55, 0);
+    eastWin.userData.noShadow = true;
+    g.add(eastDado, eastHeader, eastWin);
+
+    // West wall split cleanly around West doorway (z = 1.0..3.2)
+    for (const [segLen, segZ] of [
+      [12.7, -5.35],
+      [8.5, 7.45],
+    ] as [number, number][]) {
+      const wDado = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.88, segLen), mats.wallPeachBrick);
+      wDado.position.set(-w / 2 + 0.14, 0.88, segZ);
+      const wGlass = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.45, segLen - 0.4), mats.clearGalleryGlass);
+      wGlass.position.set(-w / 2 + 0.14, 2.55, segZ);
+      wGlass.userData.noShadow = true;
+      g.add(wDado, wGlass);
     }
+    const westHeader = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.72, d), mats.wallPeachBrick);
+    westHeader.position.set(-w / 2 + 0.14, 4.08, 0);
+    const westDoorHeader = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.0, 2.3), mats.wallPeachBrick);
+    westDoorHeader.position.set(-w / 2 + 0.14, 3.22, 2.1);
+    g.add(westHeader, westDoorHeader);
+    // West entry steps + doorway frame
+    for (let st = 0; st < 2; st++) {
+      const ws = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.16, 2.4), mats.plazaTile);
+      ws.position.set(-w / 2 - 0.35 - st * 0.45, 0.24 - st * 0.12, 2.1);
+      g.add(ws);
+    }
+    registerRamp(W, -w / 2 - 0.55, 2.1, 1.25, 2.4, 'x', 0.1, 0.46, 21.0, -18.5);
 
     // Vertical light-brick pilasters & eave lights between window bays
     for (let bz = -d / 2 + 0.3; bz <= d / 2 - 0.2; bz += 3.8) {
       for (const sx of [-w / 2 + 0.14, w / 2 - 0.14]) {
+        if (sx < 0 && bz > 0.6 && bz < 3.6) continue;
         const pilaster = new THREE.Mesh(new THREE.BoxGeometry(0.28, 4.1, 0.45), mats.wallPeachBrick);
         pilaster.position.set(sx, 2.4, bz);
         g.add(pilaster);
@@ -4348,57 +5146,76 @@ export function buildNangrongCampus(
       eaveTube.userData.noShadow = true;
       g.add(eaveTube);
 
-      // Interior ceiling lights lighting up the bookshelves & reading tables
       const intStrip = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.08, 0.3), mats.buildingLightMat);
       intStrip.position.set(0, 4.12, bz);
       intStrip.userData.noShadow = true;
       g.add(intStrip);
     }
 
-    // Interior Library Furniture visible through the clear windows:
-    // 1) Central wooden bookshelves filled with colorful books
+    // Interior Library Furniture with wide walkable center aisle:
+    // 1) West-side wooden bookshelves filled with colorful books (shifted to x = -1.75)
     const bookColors = [0xdc2626, 0x2563eb, 0xd97706, 0x059669, 0x7c3aed, 0xfef08a];
-    for (const sz of [-8.4, -4.2, 0.0, 4.2, 8.4]) {
-      const shelfFrame = new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.45, 2.4), mats.wallWoodDark);
-      shelfFrame.position.set(-1.35, 1.68, sz);
+    for (const sz of [-8.4, -4.2, -0.6, 5.2, 8.8]) {
+      const shelfFrame = new THREE.Mesh(new THREE.BoxGeometry(0.7, 2.45, 2.2), mats.wallWoodDark);
+      shelfFrame.position.set(-1.75, 1.68, sz);
       g.add(shelfFrame);
+      registerBoxWall(W, -1.75, sz, 0.8, 2.25, 0.4, 2.9, 21.0, -18.5);
 
-      // 4 tiers of colorful books visible from outside
       for (let tier = 0; tier < 4; tier++) {
         const tierY = 0.85 + tier * 0.55;
         for (let b = 0; b < 5; b++) {
           const bookCol = mats.getColorMat(bookColors[(tier + b + Math.abs(Math.round(sz))) % bookColors.length]);
-          const bookRow = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.32, 0.36), bookCol);
-          bookRow.position.set(-1.35, tierY, sz - 0.85 + b * 0.42);
+          const bookRow = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.32, 0.34), bookCol);
+          bookRow.position.set(-1.75, tierY, sz - 0.78 + b * 0.39);
           g.add(bookRow);
         }
       }
     }
 
-    // 2) Reading tables, chairs, open books & desk lamps along the window bays
-    for (const tz of [-8.8, -5.0, -1.2, 2.6, 6.4, 9.8]) {
-      const tableTop = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 2.1), mats.wallCream);
-      tableTop.position.set(1.25, 1.18, tz);
-      const tLeg = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.72, 1.4), mats.wallWoodDark);
-      tLeg.position.set(1.25, 0.78, tz);
+    // 2) East-side reading tables, chairs, open books & desk lamps (shifted to x = 1.55)
+    for (const [tIdx, tz] of ([-8.2, -4.4, -0.6, 3.2, 7.0] as const).entries()) {
+      const tableTop = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.1, 2.0), mats.wallCream);
+      tableTop.position.set(1.55, 1.18, tz);
+      const tLeg = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.72, 1.35), mats.wallWoodDark);
+      tLeg.position.set(1.55, 0.78, tz);
       const openBook = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.05, 0.6), mats.wallWhite);
-      openBook.position.set(1.25, 1.26, tz - 0.35);
+      openBook.position.set(1.55, 1.26, tz - 0.35);
       const deskLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.22, 6), mats.cafeGlowMat);
-      deskLamp.position.set(1.25, 1.4, tz + 0.4);
+      deskLamp.position.set(1.55, 1.4, tz + 0.4);
       deskLamp.userData.noShadow = true;
       g.add(tableTop, tLeg, openBook, deskLamp);
+      registerBoxWall(W, 1.55, tz, 1.45, 2.05, 0.4, 1.7, 21.0, -18.5);
 
-      // Wooden reading chairs on both sides of each reading table
-      for (const cx of [0.25, 2.25]) {
+      for (const cx of [0.65, 2.45]) {
         for (const czOff of [-0.55, 0.55]) {
           const chairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.42), mats.roofMaroon);
           chairSeat.position.set(cx, 0.88, tz + czOff);
           const chairBack = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.45, 0.42), mats.wallWoodDark);
-          chairBack.position.set(cx + (cx < 1.25 ? -0.18 : 0.18), 1.12, tz + czOff);
+          chairBack.position.set(cx + (cx < 1.55 ? -0.18 : 0.18), 1.12, tz + czOff);
           g.add(chairSeat, chairBack);
         }
+        registerSeat(
+          W,
+          `lib-chair-${tIdx}-${cx}`,
+          'เก้าอี้อ่านหนังสือ ห้องสมุด',
+          cx,
+          0.92 - 0.24,
+          tz - 0.55,
+          cx < 1.55 ? Math.PI / 2 : -Math.PI / 2,
+          21.0,
+          -18.5
+        );
       }
     }
+
+    // Walkable Library floor & perimeter walls
+    registerBoxFloor(W, 0, 0, w - 0.3, d - 0.3, 0.46, 21.0, -18.5);
+    registerBoxWall(W, 0, -d / 2 + 0.15, w, 0.35, 0, 4.5, 21.0, -18.5);
+    registerBoxWall(W, -2.25, d / 2 - 0.15, 2.35, 0.35, 0, 4.5, 21.0, -18.5);
+    registerBoxWall(W, 2.25, d / 2 - 0.15, 2.35, 0.35, 0, 4.5, 21.0, -18.5);
+    registerBoxWall(W, w / 2 - 0.14, 0, 0.3, d, 0, 4.5, 21.0, -18.5);
+    registerBoxWall(W, -w / 2 + 0.14, -5.35, 0.3, 12.7, 0, 4.5, 21.0, -18.5);
+    registerBoxWall(W, -w / 2 + 0.14, 7.45, 0.3, 8.5, 0, 4.5, 21.0, -18.5);
 
     const libLight = new THREE.PointLight(0xffe4a0, 8, 20, 1.3);
     libLight.position.set(0, 3.6, 0);
@@ -4419,22 +5236,132 @@ export function buildNangrongCampus(
     scene.add(g);
   }
 
-  // 5.3 โรงอาหาร
+  // 5.3 โรงอาหาร (โถงโปร่งเดินเข้าได้จริง มีร้านอาหาร 4 ร้าน โต๊ะทานอาหาร 6 ชุด นั่งได้จริง)
   {
     const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(15.6, 4.8, 10.0), mats.wallWhite);
-    body.position.y = 2.4;
-    g.add(body);
-    const win = new THREE.Mesh(new THREE.BoxGeometry(12.2, 1.8, 10.18), mats.windowGlass);
-    win.position.y = 2.55;
-    g.add(win);
+    const cw = 15.6;
+    const cd = 10.0;
+
+    // Raised plinth + clean tiled dining hall floor (top y = 0.35)
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(cw + 0.8, 0.28, cd + 0.8), mats.plazaTile);
+    plinth.position.y = 0.14;
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(cw - 0.2, 0.08, cd - 0.2), mats.plazaTile);
+    floor.position.y = 0.31;
+    g.add(plinth, floor);
+
+    // Concrete access steps + ramps at South (+Z), West (-X facing Library), and East (+X) entrances
+    for (let st = 0; st < 2; st++) {
+      const sSouth = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.14, 0.48), mats.wallConcrete);
+      sSouth.position.set(0, 0.2 - st * 0.1, cd / 2 + 0.42 + st * 0.42);
+      const sWest = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.14, 3.0), mats.wallConcrete);
+      sWest.position.set(-cw / 2 - 0.42 - st * 0.42, 0.2 - st * 0.1, 1.2);
+      const sEast = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.14, 3.0), mats.wallConcrete);
+      sEast.position.set(cw / 2 + 0.42 + st * 0.42, 0.2 - st * 0.1, 1.2);
+      g.add(sSouth, sWest, sEast);
+    }
+    registerRamp(W, 0, cd / 2 + 0.6, 3.8, 1.2, 'z', 0.35, 0.08, 37.8, -12.0);
+    registerRamp(W, -cw / 2 - 0.6, 1.2, 1.2, 3.2, 'x', 0.08, 0.35, 37.8, -12.0);
+    registerRamp(W, cw / 2 + 0.6, 1.2, 1.2, 3.2, 'x', 0.35, 0.08, 37.8, -12.0);
+
+    // North solid back wall (-Z) & open-arched South (+Z) / West / East low perimeter walls
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(cw, 4.45, 0.28), mats.wallWhite);
+    backWall.position.set(0, 2.55, -cd / 2 + 0.14);
+    g.add(backWall);
+    registerBoxWall(W, 0, -cd / 2 + 0.14, cw, 0.32, 0, 4.8, 37.8, -12.0);
+
+    for (const sx of [-4.75, 4.75]) {
+      const sDado = new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.9, 0.24), mats.wallWhite);
+      sDado.position.set(sx, 0.78, cd / 2 - 0.12);
+      const sGlass = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.2, 0.1), mats.clearGalleryGlass);
+      sGlass.position.set(sx, 2.35, cd / 2 - 0.12);
+      sGlass.userData.noShadow = true;
+      g.add(sDado, sGlass);
+      registerBoxWall(W, sx, cd / 2 - 0.12, 6.1, 0.28, 0, 4.8, 37.8, -12.0);
+    }
+    const sHeader = new THREE.Mesh(new THREE.BoxGeometry(cw, 1.15, 0.28), mats.wallWhite);
+    sHeader.position.set(0, 4.2, cd / 2 - 0.12);
+    g.add(sHeader);
+
+    // West & East walls leaving wide doorway at z = -0.3..+2.7
+    for (const sideX of [-cw / 2 + 0.12, cw / 2 - 0.12]) {
+      for (const [segLen, segZ] of [[4.7, -2.65], [2.3, 3.85]] as [number, number][]) {
+        const wSeg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.0, segLen), mats.wallWhite);
+        wSeg.position.set(sideX, 0.85, segZ);
+        const wGl = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.2, segLen - 0.2), mats.clearGalleryGlass);
+        wGl.position.set(sideX, 2.45, segZ);
+        wGl.userData.noShadow = true;
+        g.add(wSeg, wGl);
+        registerBoxWall(W, sideX, segZ, 0.28, segLen, 0, 4.8, 37.8, -12.0);
+      }
+      const wHead = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.15, cd), mats.wallWhite);
+      wHead.position.set(sideX, 4.2, 0);
+      g.add(wHead);
+    }
+
+    // 4 School Canteen Food Stalls along the North wall (ร้านข้าวราดแกง, ก๋วยเตี๋ยว, น้ำดื่ม, ขนมหวาน)
+    const stallColors = [mats.roofOrangeTile, mats.roofLightBlueAwning, mats.roofTeal, mats.goldTrim];
+    for (let i = 0; i < 4; i++) {
+      const stX = -5.4 + i * 3.6;
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.05, 0.85), mats.wallCream);
+      counter.position.set(stX, 0.88, -3.35);
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.1, 0.95), mats.steelSilver);
+      topBar.position.set(stX, 1.44, -3.35);
+      const awning = new THREE.Mesh(new THREE.BoxGeometry(3.35, 0.16, 1.15), stallColors[i]);
+      awning.position.set(stX, 2.85, -3.5);
+      awning.rotation.x = 0.22;
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.52, 0.1), mats.cafeMenuTvMat);
+      sign.position.set(stX, 3.42, -4.62);
+      g.add(counter, topBar, awning, sign);
+    }
+    registerBoxWall(W, 0, -3.65, 14.4, 1.4, 0.35, 2.6, 37.8, -12.0);
+
+    // 6 Canteen Dining Tables + 12 Benches in 2 neat rows
+    for (const [rIdx, tz] of ([0.35, 2.75] as const).entries()) {
+      for (const [cIdx, tx] of ([-4.4, 0, 4.4] as const).entries()) {
+        const tableTop = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.08, 0.85), mats.wallCream);
+        tableTop.position.set(tx, 1.1, tz);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.72, 0.35), mats.steelSilver);
+        leg.position.set(tx, 0.72, tz);
+        g.add(tableTop, leg);
+        registerBoxWall(W, tx, tz, 2.35, 0.9, 0.35, 1.5, 37.8, -12.0);
+
+        for (const bzOff of [-0.66, 0.66]) {
+          const bench = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.1, 0.36), mats.roofOrangeTile);
+          bench.position.set(tx, 0.74, tz + bzOff);
+          g.add(bench);
+          registerSeat(
+            W,
+            `canteen-seat-${rIdx}-${cIdx}-${bzOff > 0 ? 's' : 'n'}`,
+            'โต๊ะทานอาหาร โรงอาหาร',
+            tx,
+            0.79 - 0.24,
+            tz + bzOff,
+            bzOff > 0 ? Math.PI : 0,
+            37.8,
+            -12.0
+          );
+        }
+      }
+    }
+
+    // Interior & facade illumination
     const canteenLightF = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.12, 0.22), mats.buildingLightMat);
     canteenLightF.position.set(0, 4.45, 5.1);
     canteenLightF.userData.noShadow = true;
-    g.add(canteenLightF);
+    const intLamp = new THREE.Mesh(new THREE.BoxGeometry(11.0, 0.1, 0.35), mats.buildingLightMat);
+    intLamp.position.set(0, 4.5, 0.5);
+    intLamp.userData.noShadow = true;
+    const intGlow = new THREE.PointLight(0xfffbeb, 10, 20, 1.3);
+    intGlow.position.set(0, 3.9, 0.5);
+    intGlow.castShadow = false;
+    g.add(canteenLightF, intLamp, intGlow);
+
     const roof = createGableRoof(17.0, 3.0, 11.0, mats.roofSilverMetal);
     roof.position.y = 4.8;
     g.add(roof);
+
+    registerBoxFloor(W, 0, 0, cw - 0.2, cd - 0.2, 0.35, 37.8, -12.0);
+
     g.position.set(37.8, 0, -12.0);
     enableShadows(g);
     tagClickable(g, 'canteen', handles);
@@ -4651,7 +5578,7 @@ export function buildNangrongCampus(
     scene.add(g);
   }
 
-  // 5.5 อาคาร 6 (4 ชั้น อิฐอ่อน กระเบื้องสีอิฐเข้ม — ชั้น 1 หมวดภาษาตปท/ทางขึ้น/ประกันคุณภาพ/3ห้องเรียนพิเศษแอร์2ตัว/ทางขึ้น/ดุริยางคศิลป์)
+  // 5.5 อาคาร 6 (4 ชั้น อิฐอ่อน กระเบื้องสีอิฐเข้ม — ชั้น 1-4 เดินขึ้นบันไดซ้าย-ขวาได้)
   {
     const b6 = createSchoolBuilding({
       width: 28,
@@ -4664,6 +5591,22 @@ export function buildNangrongCampus(
       roofType: 'hipped',
       mats,
       showcase: true,
+      worldPos: [36, -44],
+      walkable: W,
+      leftStair: true,
+      rightStair: true,
+      partitionXsByFloor: [
+        [-10.2, -7.6, -3.4, 0.2, 3.8, 7.4, 10.0],
+        [-10.2, -7.6, -2.5, 2.5, 7.4, 10.0],
+        [-10.2, -7.6, -2.5, 2.5, 7.4, 10.0],
+        [-10.2, -7.6, -2.5, 2.5, 7.4, 10.0],
+      ],
+      doorXsByFloor: [
+        [-12.1, -8.9, -5.5, -1.6, 2.0, 5.6, 8.7, 12.0],
+        [-12.1, -8.9, -5.05, 0, 4.95, 8.7, 12.0],
+        [-12.1, -8.9, -5.05, 0, 4.95, 8.7, 12.0],
+        [-12.1, -8.9, -5.05, 0, 4.95, 8.7, 12.0],
+      ],
     });
     buildBuilding6Interior(b6, mats, handles);
     b6.position.set(36, 0, -44);
@@ -5539,6 +6482,10 @@ export function buildNangrongCampus(
       bench.position.set(bx, 0.32, bz);
       bench.rotation.y = rotY;
       g.add(bench);
+      const sx = rotY !== 0 ? 0.65 : 1.85;
+      const sz = rotY !== 0 ? 1.85 : 0.65;
+      registerBoxWall(W, bx, bz, sx, sz, 0, 0.7, 73.5, 18.5, Math.PI);
+      registerSeat(W, `restroom-bench-${bx}`, 'ม้านั่งสวนข้างห้องน้ำ', bx, 0.53 - 0.24, bz, rotY, 73.5, 18.5, Math.PI);
     }
 
     g.rotation.y = Math.PI;
@@ -5588,6 +6535,9 @@ export function buildNangrongCampus(
     floor.position.y = 0.11;
     g.add(floor);
 
+    // Register walkable Dome 1 concrete floor (rotY = Math.PI / 2 at 77, -8)
+    registerBoxFloor(W, 0, 0, spanW + wingOut * 2 + 2.5, len + 2.4, 0.22, 77, -8, Math.PI / 2);
+
     // 2 Volleyball Courts + 1 Basketball Court inside
     for (const [courtIdx, vz] of ([11, 0] as const).entries()) {
       const vc = new THREE.Mesh(new THREE.BoxGeometry(16, 0.06, 8.5), mats.volleyballCourtMat);
@@ -5596,13 +6546,14 @@ export function buildNangrongCampus(
       const net = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.7, 7.5), mats.wallWhite);
       net.position.set(-1, 1.3, vz);
       g.add(net);
+      registerBoxWall(W, -1, vz, 0.3, 7.6, 0.2, 2.2, 77, -8, Math.PI / 2);
 
       // Active Volleyball Match on each court (4 vs 4 + animated volleyball arcing over net)
       const vBall = new THREE.Mesh(new THREE.IcosahedronGeometry(0.26, 1), mats.volleyballMat);
       vBall.position.set(-1, 2.4, vz);
       g.add(vBall);
 
-      handles.sportBalls.push({
+      const vBallEntry: AnimatedSportBall = {
         mesh: vBall,
         mode: 'volley',
         sport: 'volleyball',
@@ -5617,6 +6568,20 @@ export function buildNangrongCampus(
         arcHeight: 2.05,
         speed: 1.35,
         progress: courtIdx * 2.1,
+      };
+      handles.sportBalls.push(vBallEntry);
+      const [vx1, vz1] = transformXZ(-9, vz - 4.25, 77, -8, Math.PI / 2);
+      const [vx2, vz2] = transformXZ(7, vz + 4.25, 77, -8, Math.PI / 2);
+      handles.interactiveVolleyballs.push({
+        ball: vBallEntry,
+        courtMinX: Math.min(vx1, vx2),
+        courtMaxX: Math.max(vx1, vx2),
+        courtMinZ: Math.min(vz1, vz2),
+        courtMaxZ: Math.max(vz1, vz2),
+        floorY: 0.27,
+        netCoord: -7,
+        netAxis: 'z',
+        homeLocalPos: new THREE.Vector3(-1, 2.4, vz),
       });
 
       const leftCol = courtIdx === 0 ? 0x0ea5e9 : 0x10b981;
@@ -5659,6 +6624,7 @@ export function buildNangrongCampus(
     g.add(bc);
 
     // Basketball hoops on Dome 1 basketball court
+    const dome1HoopsWorld: [number, number, number][] = [];
     for (const hx of [-8.8, 6.8]) {
       const stanchion = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 3.5, 6), mats.steelBlue);
       stanchion.position.set(hx, 1.8, -11.5);
@@ -5668,8 +6634,12 @@ export function buildNangrongCampus(
       g.add(board);
       const rim = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.05, 6, 10), mats.safetyOrange);
       rim.rotation.x = Math.PI / 2;
-      rim.position.set(hx + (hx < 0 ? 0.88 : -0.88), 2.88, -11.5);
+      const rimX = hx + (hx < 0 ? 0.88 : -0.88);
+      rim.position.set(rimX, 2.88, -11.5);
       g.add(rim);
+      registerBoxWall(W, hx, -11.5, 0.45, 0.45, 0.2, 3.8, 77, -8, Math.PI / 2);
+      const [hwx, hwz] = transformXZ(rimX, -11.5, 77, -8, Math.PI / 2);
+      dome1HoopsWorld.push([hwx, 2.88, hwz]);
     }
 
     // Active Basketball Match on Dome 1 court (3 vs 3 + orange basketball)
@@ -5677,7 +6647,7 @@ export function buildNangrongCampus(
     dome1Ball.position.set(-1, 0.55, -11.5);
     g.add(dome1Ball);
 
-    handles.sportBalls.push({
+    const dome1BallEntry: AnimatedSportBall = {
       mesh: dome1Ball,
       mode: 'rally',
       sport: 'basketball',
@@ -5696,6 +6666,19 @@ export function buildNangrongCampus(
       arcHeight: 1.3,
       speed: 1.4,
       progress: 3.4,
+    };
+    handles.sportBalls.push(dome1BallEntry);
+    const [bx1, bz1] = transformXZ(-9.5, -16.75, 77, -8, Math.PI / 2);
+    const [bx2, bz2] = transformXZ(7.5, -6.25, 77, -8, Math.PI / 2);
+    handles.interactiveBasketballs.push({
+      ball: dome1BallEntry,
+      courtMinX: Math.min(bx1, bx2),
+      courtMaxX: Math.max(bx1, bx2),
+      courtMinZ: Math.min(bz1, bz2),
+      courtMaxZ: Math.max(bz1, bz2),
+      floorY: 0.27,
+      hoopsWorld: dome1HoopsWorld,
+      homeLocalPos: new THREE.Vector3(-1, 0.55, -11.5),
     });
 
     const dome1BballPlayers: [number, number, number, number, number][] = [
@@ -6520,18 +7503,24 @@ export function buildNangrongCampus(
   scene.add(rearRoadCar);
   handles.cars.push({ mesh: rearRoadCar, axis: 'x', min: -74, max: 104, speed: 9.0, dir: 1 });
 
-  // Parked cars along central promenade & campus street lamps (for evening/night glow)
-  for (const [px, pz, col] of [
-    [-25, 21, 0xf8fafc],
-    [-20, 21, 0x1e293b],
-    [10, 21, 0xf8fafc],
-  ] as [number, number, number][]) {
+  // Parked cars along central promenade & Building 5 front (driveable by the walk explorer!)
+  ([
+    [-25, 21, 0xf8fafc, 'รถเก๋งสีขาว (หน้าอาคาร 5)'],
+    [-20, 21, 0x1e293b, 'รถเก๋งสีดำ (หน้าอาคาร 5)'],
+    [10, 21, 0xf8fafc, 'รถเก๋งสีขาว (หน้าอาคาร 1)'],
+  ] as [number, number, number, string][]).forEach(([px, pz, col, label]) => {
     const pCar = createLowPolyCar(col, mats);
     pCar.position.set(px, 0.16, pz);
     pCar.rotation.y = Math.PI / 2;
     enableShadows(pCar);
     scene.add(pCar);
-  }
+    handles.driveableCars.push({
+      mesh: pCar,
+      homePos: new THREE.Vector3(px, 0.16, pz),
+      homeYaw: Math.PI / 2,
+      label,
+    });
+  });
 
   // Campus street lamps lining ALL major walkways, alleys & plazas
   for (const [lx, lz] of [

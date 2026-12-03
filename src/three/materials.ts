@@ -111,6 +111,9 @@ export interface CampusMaterials {
   haloWarmMat: THREE.MeshBasicMaterial;
   haloCoolMat: THREE.MeshBasicMaterial;
   cloudMat: THREE.MeshStandardMaterial;
+  vendingWaterMat: THREE.MeshStandardMaterial;
+  vendingColaMat: THREE.MeshStandardMaterial;
+  vendingSnackMat: THREE.MeshStandardMaterial;
 
   getColorMat: (hex: number) => THREE.MeshStandardMaterial;
   disposeAll: () => void;
@@ -1999,6 +2002,135 @@ export function createCampusMaterials(renderer: THREE.WebGLRenderer): CampusMate
       })
     ),
     cloudMat: std({ color: 0xffffff, roughness: 0.9 }),
+
+    vendingWaterMat: regMat(
+      new THREE.MeshStandardMaterial({
+        map: makeFontAwareCanvasTexture(256, 512, (ctx, w, h) => {
+          const bg = ctx.createLinearGradient(0, 0, 0, h);
+          bg.addColorStop(0, '#0284c7');
+          bg.addColorStop(0.28, '#e0f2fe');
+          bg.addColorStop(1, '#bae6fd');
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, w, h);
+
+          ctx.fillStyle = '#0369a1';
+          ctx.fillRect(14, 16, w - 28, 62);
+          drawPixelCenteredText(ctx, w, 90, 'ตู้กดน้ำดื่ม', w / 2, 56, 'bold 28px "Noto Sans Thai", sans-serif', '#ffffff', 18);
+
+          // Showcase water bottles inside fridge glass
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(22, 92, w - 44, 236);
+          ctx.fillStyle = '#0ea5e9';
+          ctx.fillRect(28, 98, w - 56, 224);
+          for (let row = 0; row < 3; row++) {
+            const ry = 114 + row * 72;
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(28, ry + 54, w - 56, 6);
+            for (let col = 0; col < 4; col++) {
+              const bx = 46 + col * 48;
+              ctx.fillStyle = '#f8fafc';
+              ctx.fillRect(bx, ry + 8, 22, 42);
+              ctx.fillStyle = '#38bdf8';
+              ctx.fillRect(bx + 2, ry + 20, 18, 16);
+              ctx.fillStyle = '#0284c7';
+              ctx.fillRect(bx + 5, ry, 12, 8);
+            }
+          }
+          // Dispenser slot + coin panel
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(28, 355, w - 56, 98);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(42, 370, 96, 18);
+        }),
+        roughness: 0.35,
+      })
+    ),
+
+    vendingColaMat: regMat(
+      new THREE.MeshStandardMaterial({
+        map: makeFontAwareCanvasTexture(256, 512, (ctx, w, h) => {
+          const bg = ctx.createLinearGradient(0, 0, 0, h);
+          bg.addColorStop(0, '#dc2626');
+          bg.addColorStop(0.55, '#b91c1c');
+          bg.addColorStop(1, '#7f1d1d');
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, w, h);
+
+          // Dynamic white wave ribbon
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 10;
+          ctx.beginPath();
+          ctx.moveTo(12, 95);
+          ctx.bezierCurveTo(w * 0.35, 55, w * 0.65, 130, w - 12, 82);
+          ctx.stroke();
+
+          drawPixelCenteredText(ctx, w, 90, 'โค้ก · COLA', w / 2, 54, 'bold 30px "Noto Sans Thai", sans-serif', '#ffffff', 16);
+
+          // Red/chilled glass display of red cans & bottles
+          ctx.fillStyle = '#18181b';
+          ctx.fillRect(22, 118, w - 44, 212);
+          ctx.fillStyle = '#27272a';
+          ctx.fillRect(28, 124, w - 56, 200);
+          for (let row = 0; row < 3; row++) {
+            const ry = 138 + row * 64;
+            ctx.fillStyle = '#52525b';
+            ctx.fillRect(28, ry + 48, w - 56, 5);
+            for (let col = 0; col < 4; col++) {
+              const cx = 44 + col * 48;
+              ctx.fillStyle = row === 2 ? '#16a34a' : '#ef4444';
+              ctx.fillRect(cx, ry + 8, 22, 38);
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(cx + 2, ry + 18, 18, 7);
+            }
+          }
+          // Dispense chute & illuminated button
+          ctx.fillStyle = '#09090b';
+          ctx.fillRect(30, 360, w - 60, 92);
+          ctx.fillStyle = '#f87171';
+          ctx.fillRect(w - 64, 340, 26, 14);
+        }),
+        roughness: 0.3,
+      })
+    ),
+
+    vendingSnackMat: regMat(
+      new THREE.MeshStandardMaterial({
+        map: makeFontAwareCanvasTexture(256, 512, (ctx, w, h) => {
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(0, 0, w, h);
+
+          ctx.fillStyle = '#f59e0b';
+          ctx.fillRect(14, 16, w - 28, 56);
+          drawPixelCenteredText(ctx, w, 80, 'ตู้กดขนม', w / 2, 54, 'bold 28px "Noto Sans Thai", sans-serif', '#0f172a', 16);
+
+          // Glass showcase of colorful snack packs
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(20, 86, w - 82, 265);
+          const snackCols = ['#f43f5e', '#facc15', '#22c55e', '#38bdf8', '#a855f7', '#fb923c'];
+          for (let row = 0; row < 4; row++) {
+            const ry = 98 + row * 62;
+            ctx.fillStyle = '#475569';
+            ctx.fillRect(20, ry + 48, w - 82, 5);
+            for (let col = 0; col < 3; col++) {
+              const sx = 32 + col * 48;
+              ctx.fillStyle = snackCols[(row * 3 + col) % snackCols.length];
+              ctx.fillRect(sx, ry + 6, 30, 38);
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(sx + 5, ry + 16, 20, 10);
+            }
+          }
+          // Right keypad
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(w - 54, 120, 36, 125);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(w - 48, 128, 24, 18);
+          // Bottom pickup flap
+          ctx.fillStyle = '#020617';
+          ctx.fillRect(24, 376, w - 48, 86);
+        }),
+        roughness: 0.35,
+      })
+    ),
 
     ...(() => {
       const mCanvas = document.createElement('canvas');

@@ -15,6 +15,7 @@ import {
   WalkInputState,
 } from './components/SchoolMapCanvas';
 import { CAMPUS_LOCATIONS, CampusZone } from './data/campusLocations';
+import { WalkActionPrompt } from './three/walkInteractions';
 
 export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -23,6 +24,8 @@ export default function App() {
   const [lightingMode, setLightingMode] = useState<LightingMode>('day');
   const [autoPreviewMode, setAutoPreviewMode] = useState<AutoPreviewMode>('orbit360');
   const [walkMode, setWalkMode] = useState<boolean>(false);
+  const [walkPrompt, setWalkPrompt] = useState<WalkActionPrompt | null>(null);
+  const [walkBanner, setWalkBanner] = useState<string | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(true);
   const [musicEnabled, setMusicEnabled] = useState<boolean>(true);
   const [resetToken, setResetToken] = useState<number>(0);
@@ -34,6 +37,7 @@ export default function App() {
     joyY: 0,
     mobileSprint: false,
     jumpBufferedUntil: 0,
+    actionTrigger: 0,
   });
 
   const selectedLocation = useMemo(
@@ -169,6 +173,10 @@ export default function App() {
     setMusicEnabled((prev) => !prev);
   }, []);
 
+  const handleTriggerWalkAction = useCallback(() => {
+    walkInputRef.current.actionTrigger += 1;
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
@@ -219,6 +227,8 @@ export default function App() {
             onAdvanceAutoPreview={handleAdvanceAutoPreview}
             onStopAutoPreview={handleStopAutoPreview}
             onEnterWalkMode={handleEnterWalkMode}
+            onWalkPromptChange={setWalkPrompt}
+            onWalkBannerChange={setWalkBanner}
             onWebglError={setWebglError}
           />
           <HudOverlay
@@ -228,6 +238,8 @@ export default function App() {
             lightingMode={lightingMode}
             autoPreviewMode={autoPreviewMode}
             walkMode={walkMode}
+            walkPrompt={walkPrompt}
+            walkBanner={walkBanner}
             dockCollapsed={dockCollapsed}
             musicEnabled={musicEnabled}
             onSelectLocation={handleManualSelect}
@@ -237,11 +249,16 @@ export default function App() {
             onToggleAutoTour={handleToggleAutoTour}
             onToggleOrbit360={handleToggleOrbit360}
             onToggleWalkMode={handleToggleWalkMode}
+            onTriggerWalkAction={handleTriggerWalkAction}
             onToggleDock={handleToggleDock}
             onToggleMusic={handleToggleMusic}
             onResetOverview={handleResetOverview}
           />
-          <MobileWalkControls walkMode={walkMode} walkInputRef={walkInputRef} />
+          <MobileWalkControls
+            walkMode={walkMode}
+            walkInputRef={walkInputRef}
+            walkPrompt={walkPrompt}
+          />
         </>
       )}
     </main>

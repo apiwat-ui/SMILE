@@ -5,23 +5,56 @@ export interface BoxColliderXZ {
   maxX: number;
   minZ: number;
   maxZ: number;
+  minY: number;
   maxY: number;
+}
+
+export interface FloorSurfaceXZ {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  y: number;
+}
+
+export interface RampSurfaceXZ {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  axis: 'x' | 'z';
+  yAtMin: number;
+  yAtMax: number;
+}
+
+export interface SeatSpot {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+export interface WalkableGeometryRegistry {
+  floors: FloorSurfaceXZ[];
+  ramps: RampSurfaceXZ[];
+  walls: BoxColliderXZ[];
+  seats: SeatSpot[];
 }
 
 export interface CampusCollisionWorld {
   boxes: BoxColliderXZ[];
+  floors: FloorSurfaceXZ[];
+  ramps: RampSurfaceXZ[];
   /** Nong Ta Mu lake inner water polygon (world XZ) */
   lakeWaterPoly: [number, number][];
 }
 
-// Solid closed-wall buildings extracted from clickable groups (excluding open-air domes, fields, tracks, garages)
+// Closed single/solid structures that keep whole-group outer bounding box colliders.
+// Enterable multi-floor buildings & halls (building-1..6, auditorium, library, canteen, cafe-courtyard, cheering-stands)
+// register exact floors, stair ramps, and thin wall colliders around open doorways.
 const SOLID_BUILDING_IDS = new Set<string>([
-  'building-1',
-  'building-2',
-  'building-3',
-  'building-4',
-  'building-5',
-  'building-6',
   'building-7',
   'temp-building',
   'parent-assoc-hall',
@@ -35,10 +68,7 @@ const SOLID_BUILDING_IDS = new Set<string>([
   'chinese-teacher-house',
   'teacher-housing',
   'teacher-housing-garage',
-  'auditorium',
   'table-tennis-hall',
-  'library',
-  'canteen',
   'industrial-building',
   'home-econ',
   'restrooms',
@@ -48,7 +78,7 @@ const SOLID_BUILDING_IDS = new Set<string>([
   'sundew-cafe',
 ]);
 
-// Base shoreline polygon matching builders.ts Nong Ta Mu Lake (center: 150, -12, water scale 0.86)
+// Base shoreline polygon matching builders.ts Nong Ta Mu Lake (center: 150, -12, water scale 0.85)
 const NONG_TA_MU_WATER_BASE: [number, number][] = [
   [-24, -46],
   [-30, -26],
@@ -68,8 +98,13 @@ const NONG_TA_MU_WATER_BASE: [number, number][] = [
 
 const _tmpBox = new THREE.Box3();
 
-export function buildCampusCollisionWorld(clickableGroups: THREE.Group[]): CampusCollisionWorld {
+export function buildCampusCollisionWorld(
+  clickableGroups: THREE.Group[],
+  registry?: WalkableGeometryRegistry
+): CampusCollisionWorld {
   const boxes: BoxColliderXZ[] = [];
+  const floors: FloorSurfaceXZ[] = registry ? [...registry.floors] : [];
+  const ramps: RampSurfaceXZ[] = registry ? [...registry.ramps] : [];
 
   for (const grp of clickableGroups) {
     const id = grp.userData.locationId as string | undefined;
@@ -91,19 +126,27 @@ export function buildCampusCollisionWorld(clickableGroups: THREE.Group[]): Campu
         maxX,
         minZ,
         maxZ,
+        minY: 0,
         maxY: _tmpBox.max.y,
       });
     }
   }
 
-  // Tight footprints for open courtyard landmarks so only the enclosed structure itself collides
-  const addBox = (cx: number, cz: number, hw: number, hd: number, maxY: number) => {
-    boxes.push({ minX: cx - hw, maxX: cx + hw, minZ: cz - hd, maxZ: cz + hd, maxY });
+  if (registry) {
+    for (let i = 0; i < registry.walls.length; i++) {
+      boxes.push(registry.walls[i]);
+    }
+  }
+
+  const addBox = (cx: number, cz: number, hw: number, hd: number, maxY: number, minY = 0) => {
+    boxes.push({ minX: cx - hw, maxX: cx + hw, minZ: cz - hd, maxZ: cz + hd, minY, maxY });
   };
 
-  // Cafe Gun-Eng building + waterfall rockery (courtyard & 8 salas remain walkable)
-  addBox(6.0, -32.0, 3.0, 2.5, 4.5);
-  addBox(1.4, -31.0, 2.3, 2.0, 4.2);
+  // Cafe courtyard waterfall rockery & pool (the cafe interior itself has thin walls + open door)
+  addBox(-2.4, -34.0, 2.5, 2.3, 4.2);
+
+  // Vending machines beside Council Room left wall (x = -53.2, z = -40)
+  addBox(-53.25, -40.0, 0.72, 2.65, 2.5);
 
   // Entrance & plaza landmarks
   addBox(-43.0, 72.0, 6.0, 1.3, 4.8); // School Sign
@@ -130,7 +173,7 @@ export function buildCampusCollisionWorld(clickableGroups: THREE.Group[]): Campu
     -12 + pz * 0.85,
   ]);
 
-  return { boxes, lakeWaterPoly };
+  return { boxes, floors, ramps, lakeWaterPoly };
 }
 
 function isOnNongTaMuPier(x: number, z: number): boolean {
@@ -160,6 +203,44 @@ export function getGroundHeightAt(x: number, z: number): number {
   return 0.0;
 }
 
+/**
+ * Computes the highest walkable support surface at (x, z) reachable from currentFootY
+ * (supports multi-floor building slabs, sloped staircases, cheering stands, plazas, and ground).
+ */
+export function getSupportHeightAt(
+  x: number,
+  z: number,
+  currentFootY: number,
+  world: CampusCollisionWorld
+): number {
+  let bestY = getGroundHeightAt(x, z);
+  const stepReach = currentFootY + 0.92;
+
+  for (let i = 0; i < world.floors.length; i++) {
+    const f = world.floors[i];
+    if (x >= f.minX && x <= f.maxX && z >= f.minZ && z <= f.maxZ) {
+      if (f.y <= stepReach && f.y > bestY) {
+        bestY = f.y;
+      }
+    }
+  }
+
+  for (let i = 0; i < world.ramps.length; i++) {
+    const r = world.ramps[i];
+    if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) {
+      const span = r.axis === 'x' ? r.maxX - r.minX : r.maxZ - r.minZ;
+      const tRaw = span > 1e-4 ? ((r.axis === 'x' ? x - r.minX : z - r.minZ) / span) : 0;
+      const t = THREE.MathUtils.clamp(tRaw, 0, 1);
+      const y = r.yAtMin + (r.yAtMax - r.yAtMin) * t;
+      if (y <= stepReach && y > bestY) {
+        bestY = y;
+      }
+    }
+  }
+
+  return bestY;
+}
+
 function pointInPolygonXZ(x: number, z: number, poly: [number, number][]): boolean {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -174,7 +255,7 @@ function pointInPolygonXZ(x: number, z: number, poly: [number, number][]): boole
 }
 
 /**
- * Resolves circle (radius) XZ collisions against campus buildings, walls, lake water, and world bounds.
+ * Resolves circle (radius) XZ collisions against multi-floor walls, buildings, perimeter walls, lake water, and world bounds.
  */
 export function resolvePlayerCollisions(
   pos: THREE.Vector3,
@@ -187,11 +268,14 @@ export function resolvePlayerCollisions(
   pos.x = THREE.MathUtils.clamp(pos.x, -112, 212);
   pos.z = THREE.MathUtils.clamp(pos.z, -114, 108);
 
+  const feetCheck = pos.y + 0.35; // Allows stepping smoothly onto stairs/floors slightly below feet
+  const headCheck = pos.y + 1.55;
+
   // Two relaxation passes handle corner sliding cleanly
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < world.boxes.length; i++) {
       const b = world.boxes[i];
-      if (pos.y >= b.maxY - 0.12) continue;
+      if (feetCheck >= b.maxY || headCheck <= b.minY) continue;
 
       const closestX = THREE.MathUtils.clamp(pos.x, b.minX, b.maxX);
       const closestZ = THREE.MathUtils.clamp(pos.z, b.minZ, b.maxZ);
@@ -223,7 +307,6 @@ export function resolvePlayerCollisions(
 
   // Keep player out of deep Nong Ta Mu water unless standing on the wooden viewing pier
   if (!isOnNongTaMuPier(pos.x, pos.z) && pointInPolygonXZ(pos.x, pos.z, world.lakeWaterPoly)) {
-    // Allow sliding along shore by stepping back along axis if possible
     const tryXOk = !pointInPolygonXZ(pos.x, prevZ, world.lakeWaterPoly);
     const tryZOk = !pointInPolygonXZ(prevX, pos.z, world.lakeWaterPoly);
     if (tryXOk) {
@@ -231,7 +314,6 @@ export function resolvePlayerCollisions(
     } else if (tryZOk) {
       pos.x = prevX;
     } else {
-      // Gently push radially outward from lake center (150, -12)
       const lx = pos.x - 150;
       const lz = pos.z + 12;
       const len = Math.hypot(lx, lz) || 1;

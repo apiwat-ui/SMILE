@@ -174,9 +174,10 @@ function createAnimatedPerson(
   return { group: g, torso, armL, armR };
 }
 
-// Helper: Add room partition wall
+// Helper: Add room partition wall (leaves 1.4m walkable aisle along front +Z facade doorways)
 function addPartition(batch: InteriorBatch, mats: CampusMaterials, x: number, floorY: number, depth: number, h: number) {
-  batch.addBox('partWall', mats.wallCream, x, floorY + h / 2, -0.2, 0.14, h, depth - 0.6);
+  const partLen = Math.max(2.0, depth - 1.65);
+  batch.addBox('partWall', mats.wallCream, x, floorY + h / 2, -0.575, 0.14, h, partLen);
 }
 
 // Helper: Add office/teacher desk + chair (+ optional computer monitor)
@@ -270,12 +271,12 @@ function buildStandardClassroom(
     addWallAc(batch, mats, cx + roomW * 0.26, floorY + 2.48, backZ + 0.12);
   }
 
-  // Grid of student desks
+  // Grid of student desks (spaced cleanly behind front doorway aisle)
   const cols = opts?.cols ?? (roomW >= 5.6 ? 3 : 2);
   const rows = opts?.rows ?? 2;
   const spanX = Math.min(roomW - 1.4, cols * 1.18);
   for (let r = 0; r < rows; r++) {
-    const dz = -0.35 + r * 1.55;
+    const dz = -0.85 + r * 1.42;
     for (let c = 0; c < cols; c++) {
       const dx = cx - spanX / 2 + (cols > 1 ? (spanX / (cols - 1)) * c : 0);
       addStudentDesk(batch, mats, dx, floorY, dz, {

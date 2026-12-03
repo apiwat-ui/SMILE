@@ -27,6 +27,7 @@ import {
   ZONE_TABS,
 } from '../data/campusLocations';
 import { AutoPreviewMode, LabelMode, LightingMode } from './SchoolMapCanvas';
+import { WalkActionPrompt } from '../three/walkInteractions';
 
 interface HudOverlayProps {
   selectedLocation: CampusLocation | null;
@@ -35,6 +36,8 @@ interface HudOverlayProps {
   lightingMode: LightingMode;
   autoPreviewMode: AutoPreviewMode;
   walkMode: boolean;
+  walkPrompt: WalkActionPrompt | null;
+  walkBanner: string | null;
   dockCollapsed: boolean;
   musicEnabled: boolean;
   onSelectLocation: (id: string | null) => void;
@@ -44,6 +47,7 @@ interface HudOverlayProps {
   onToggleAutoTour: () => void;
   onToggleOrbit360: () => void;
   onToggleWalkMode: () => void;
+  onTriggerWalkAction: () => void;
   onToggleDock: () => void;
   onToggleMusic: () => void;
   onResetOverview: () => void;
@@ -56,6 +60,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   lightingMode,
   autoPreviewMode,
   walkMode,
+  walkPrompt,
+  walkBanner,
   dockCollapsed,
   musicEnabled,
   onSelectLocation,
@@ -65,6 +71,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onToggleAutoTour,
   onToggleOrbit360,
   onToggleWalkMode,
+  onTriggerWalkAction,
   onToggleDock,
   onToggleMusic,
   onResetOverview,
@@ -273,6 +280,29 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </aside>
         )}
       </div>
+
+      {/* Walk Mode Score / Status Banner & Interactive Action Prompt */}
+      {walkMode && (walkBanner || walkPrompt) && (
+        <div className="pointer-events-none flex flex-col items-center gap-2">
+          {walkBanner && (
+            <div className="rounded-xl border border-amber-300/60 bg-[#090e1a]/95 px-4 py-2 text-sm font-bold text-amber-200 shadow-[0_14px_34px_rgba(2,6,23,0.65)]">
+              {walkBanner}
+            </div>
+          )}
+          {walkPrompt && (
+            <button
+              type="button"
+              onClick={onTriggerWalkAction}
+              className="pointer-events-auto hidden md:flex items-center gap-2 rounded-xl border border-emerald-400/70 bg-[#090e1a]/95 px-4 py-2 text-xs font-bold text-emerald-200 shadow-[0_14px_36px_rgba(2,6,23,0.6)] transition-colors duration-150 hover:border-emerald-300 hover:bg-emerald-500/25 hover:text-white"
+            >
+              <span className="rounded bg-emerald-400/20 px-1.5 py-0.5 font-mono text-[11px] text-emerald-300">
+                E
+              </span>
+              <span>{walkPrompt.label.replace(/\s*\(E[^)]*\)/, '')}</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Bottom Spatial Area: Mobile Compact Location Sheet + Unified 2030 Control Dock */}
       <div className="pointer-events-none flex w-full flex-col items-center gap-2 pb-[env(safe-area-inset-bottom)]">

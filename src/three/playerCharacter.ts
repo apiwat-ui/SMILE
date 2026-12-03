@@ -23,6 +23,9 @@ export interface CharacterAnimState {
   airHeight: number;
   landingSquash: number; // 0..1
   stridePhase: number;
+  seated?: boolean;
+  kickProgress?: number; // 0..1 during kick
+  holdingBall?: boolean;
 }
 
 function createContactShadowTexture(): THREE.CanvasTexture {
@@ -321,6 +324,25 @@ export function updateExplorerAnimation(
   const moveAmp = THREE.MathUtils.clamp(state.speedRatio, 0, 1.2);
   const isMoving = moveAmp > 0.05;
 
+  // Seated pose on benches, chairs, auditorium & sala seats
+  if (state.seated) {
+    const breath = Math.sin(elapsed * 2.1);
+    hips.position.y = THREE.MathUtils.damp(hips.position.y, 0.32, 16, dt);
+    hips.scale.set(1, 1, 1);
+    legL.rotation.x = THREE.MathUtils.damp(legL.rotation.x, -1.32, 16, dt);
+    legR.rotation.x = THREE.MathUtils.damp(legR.rotation.x, -1.32, 16, dt);
+    armL.rotation.x = THREE.MathUtils.damp(armL.rotation.x, -0.45 + breath * 0.03, 12, dt);
+    armR.rotation.x = THREE.MathUtils.damp(armR.rotation.x, -0.45 - breath * 0.03, 12, dt);
+    armL.rotation.z = THREE.MathUtils.damp(armL.rotation.z, 0.14, 12, dt);
+    armR.rotation.z = THREE.MathUtils.damp(armR.rotation.z, -0.14, 12, dt);
+    torso.rotation.x = THREE.MathUtils.damp(torso.rotation.x, -0.05 + breath * 0.015, 12, dt);
+    torso.rotation.y = THREE.MathUtils.damp(torso.rotation.y, 0, 12, dt);
+    head.rotation.x = THREE.MathUtils.damp(head.rotation.x, 0.02, 12, dt);
+    shadowMesh.scale.setScalar(0.72);
+    (shadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.28;
+    return;
+  }
+
   // Contact shadow tracks air height cleanly
   const airFactor = 1 / (1 + Math.max(0, state.airHeight) * 0.42);
   shadowMesh.scale.setScalar(0.85 + 0.2 * airFactor);
@@ -358,10 +380,17 @@ export function updateExplorerAnimation(
 
     legL.rotation.x = stride * maxSwing;
     legR.rotation.x = -stride * maxSwing;
-    armL.rotation.x = -stride * armSwing;
-    armR.rotation.x = stride * armSwing;
-    armL.rotation.z = THREE.MathUtils.damp(armL.rotation.z, 0.12, 12, dt);
-    armR.rotation.z = THREE.MathUtils.damp(armR.rotation.z, -0.12, 12, dt);
+    if (state.holdingBall) {
+      armL.rotation.x = THREE.MathUtils.damp(armL.rotation.x, -0.95, 16, dt);
+      armR.rotation.x = THREE.MathUtils.damp(armR.rotation.x, -0.95 + Math.sin(elapsed * 8) * 0.15, 16, dt);
+      armL.rotation.z = THREE.MathUtils.damp(armL.rotation.z, -0.22, 14, dt);
+      armR.rotation.z = THREE.MathUtils.damp(armR.rotation.z, 0.22, 14, dt);
+    } else {
+      armL.rotation.x = -stride * armSwing;
+      armR.rotation.x = stride * armSwing;
+      armL.rotation.z = THREE.MathUtils.damp(armL.rotation.z, 0.12, 12, dt);
+      armR.rotation.z = THREE.MathUtils.damp(armR.rotation.z, -0.12, 12, dt);
+    }
 
     torso.rotation.x = THREE.MathUtils.damp(torso.rotation.x, lean, 12, dt);
     torso.rotation.y = stride * (state.sprinting ? 0.11 : 0.05);
@@ -374,13 +403,30 @@ export function updateExplorerAnimation(
     const breath = Math.sin(elapsed * 2.4);
     legL.rotation.x = THREE.MathUtils.damp(legL.rotation.x, 0, 12, dt);
     legR.rotation.x = THREE.MathUtils.damp(legR.rotation.x, 0, 12, dt);
-    armL.rotation.x = THREE.MathUtils.damp(armL.rotation.x, breath * 0.04, 10, dt);
-    armR.rotation.x = THREE.MathUtils.damp(armR.rotation.x, -breath * 0.04, 10, dt);
-    armL.rotation.z = THREE.MathUtils.damp(armL.rotation.z, 0.06, 10, dt);
-    armR.rotation.z = THREE.MathUtils.damp(armR.rotation.z, -0.06, 10, dt);
+    if (state.holdingBall) {
+      armL.rotation.x = THREE.MathUtils.damp(armL.rotation.x, -0.88, 14, dt);
+      armR.rotation.x = THREE.MathUtils.damp(armR.rotation.x, -0.88, 14, dt);
+      armL.rotation.z = THREE.MathUtils.damp(armL.rotation.z, -0.22, 12, dt);
+      armR.rotation.z = THREE.MathUtils.damp(armR.rotation.z, 0.22, 12, dt);
+    } else {
+      armL.rotation.x = THREE.MathUtils.damp(armL.rotation.x, breath * 0.04, 10, dt);
+      armR.rotation.x = THREE.MathUtils.damp(armR.rotation.x, -breath * 0.04, 10, dt);
+      armL.rotation.z = THREE.MathUtils.damp(armL.rotation.z, 0.06, 10, dt);
+      armR.rotation.z = THREE.MathUtils.damp(armR.rotation.z, -0.06, 10, dt);
+    }
     torso.rotation.x = THREE.MathUtils.damp(torso.rotation.x, 0.02 + breath * 0.015, 10, dt);
     torso.rotation.y = THREE.MathUtils.damp(torso.rotation.y, 0, 10, dt);
     head.rotation.x = THREE.MathUtils.damp(head.rotation.x, 0, 10, dt);
     hips.position.y = THREE.MathUtils.damp(hips.position.y, 0.68 + breath * 0.012 - squash * 0.08, 12, dt);
+  }
+
+  // Dynamic kick / shoot swing override on right leg & arms
+  if (state.kickProgress && state.kickProgress > 0) {
+    const k = Math.sin(state.kickProgress * Math.PI);
+    legR.rotation.x = -1.25 * k;
+    legL.rotation.x = 0.28 * k;
+    armL.rotation.x = -0.75 * k;
+    armR.rotation.x = 0.65 * k;
+    torso.rotation.x = -0.18 * k;
   }
 }
