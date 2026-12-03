@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { CampusMaterials } from './materials';
 
+export interface ExplorerCharacterOptions {
+  accentColor?: number;
+  label?: string;
+}
+
 export interface ExplorerCharacterHandle {
   group: THREE.Group;
   hips: THREE.Group;
@@ -12,6 +17,7 @@ export interface ExplorerCharacterHandle {
   legR: THREE.Group;
   shadowMesh: THREE.Mesh;
   fillLight: THREE.PointLight;
+  setGoldenAura: (active: boolean, elapsed: number) => void;
   dispose: () => void;
 }
 
@@ -29,6 +35,7 @@ export interface CharacterAnimState {
   somersaultProgress?: number; // 0..1 during double-jump 360 flip
   jumpKickProgress?: number; // 0..1 during flying jump-kick hijack
   ridingMoto?: boolean;
+  goldenAura?: boolean;
 }
 
 export interface EjectedNpcHandle {
@@ -57,12 +64,57 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createPlayerNameplateTexture(label: string, accentHex: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, 256, 64);
+
+  const hexStr = `#${accentHex.toString(16).padStart(6, '0')}`;
+  ctx.fillStyle = 'rgba(9, 14, 26, 0.88)';
+  ctx.strokeStyle = hexStr;
+  ctx.lineWidth = 4;
+  const x = 14;
+  const y = 10;
+  const w = 228;
+  const h = 44;
+  const r = 14;
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 24px "Noto Sans Thai", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 128, 33);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /**
  * Composite procedural 3D Thai high-school explorer character (+Z forward, bottom-center pivot at y=0).
  */
-export function createExplorerCharacter(mats: CampusMaterials): ExplorerCharacterHandle {
+export function createExplorerCharacter(
+  mats: CampusMaterials,
+  options: ExplorerCharacterOptions = {}
+): ExplorerCharacterHandle {
+  const accentColor = options.accentColor ?? 0x1d4ed8;
   const group = new THREE.Group();
-  group.name = 'ExplorerPlayer';
+  group.name = options.label ? `Explorer-${options.label}` : 'ExplorerPlayer';
 
   const ownedGeos: THREE.BufferGeometry[] = [];
   const ownedMats: THREE.Material[] = [];
@@ -77,7 +129,7 @@ export function createExplorerCharacter(mats: CampusMaterials): ExplorerCharacte
     return m;
   };
 
-  // Varied PBR materials for crisp silhouette separation
+  // Varied PBR materials for crisp silhouette separation (kept per-player for Golden Aura transformation)
   const skinMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xf7cbb2, roughness: 0.78, metalness: 0.02, flatShading: true })
   );
@@ -91,7 +143,7 @@ export function createExplorerCharacter(mats: CampusMaterials): ExplorerCharacte
     new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.82, metalness: 0.05, flatShading: true })
   );
   const packMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.52, metalness: 0.08, flatShading: true })
+    new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.52, metalness: 0.08, flatShading: true })
   );
   const packAccentMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.45, flatShading: true })
@@ -106,12 +158,23 @@ export function createExplorerCharacter(mats: CampusMaterials): ExplorerCharacte
     new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85, metalness: 0.0, flatShading: true })
   );
   const tieMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.55, metalness: 0.1, flatShading: true })
+    new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.55, metalness: 0.1, flatShading: true })
   );
   const buckleMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.22, metalness: 0.82, flatShading: true })
   );
   const eyeMat = mats.wallMatteBlack;
+
+  // Base color snapshot for clean restoration when golden aura turns off
+  const baseColors = {
+    skin: skinMat.color.getHex(),
+    shirt: shirtMat.color.getHex(),
+    shorts: shortsMat.color.getHex(),
+    hair: hairMat.color.getHex(),
+    pack: packMat.color.getHex(),
+    tie: tieMat.color.getHex(),
+    shoe: shoeMat.color.getHex(),
+  };
 
   // Hips / pelvis pivot at y = 0.68
   const hips = new THREE.Group();
@@ -194,7 +257,7 @@ export function createExplorerCharacter(mats: CampusMaterials): ExplorerCharacte
   chestBadge.position.set(0.14, 0.38, 0.155);
   torso.add(chestBadge);
 
-  // School Backpack on the back (-Z) so the player clearly reads back vs front
+  // School Backpack on the back (-Z)
   const backpack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.38, 0.44, 0.18)), packMat);
   backpack.position.set(0, 0.29, -0.23);
   torso.add(backpack);
@@ -275,13 +338,128 @@ export function createExplorerCharacter(mats: CampusMaterials): ExplorerCharacte
     head.add(eye);
   }
 
-  // Enable shadow casting on character body meshes
+  // Enable shadow casting on character body meshes before adding non-shadow aura/label
   group.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) {
       obj.castShadow = true;
       obj.receiveShadow = true;
     }
   });
+
+  // Shimmering Full-Body Golden Aura (ออร่าสีทองกะพริบแผ่ออกมาทั้งตัว) attached to hips so it follows jumps/flips
+  const auraGroup = new THREE.Group();
+  auraGroup.visible = false;
+  auraGroup.position.set(0, 0.28, 0);
+  hips.add(auraGroup);
+
+  const auraInnerMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.34,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  const auraOuterMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.2,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  const auraFlameMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  const auraSparkMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xfffbeb,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+
+  const auraInnerShell = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.42, 0.48, 1.72, 12, 1, true)), auraInnerMat);
+  auraInnerShell.position.y = 0.08;
+  auraInnerShell.userData.noShadow = true;
+
+  const auraOuterShell = new THREE.Mesh(trackGeo(new THREE.IcosahedronGeometry(0.92, 1)), auraOuterMat);
+  auraOuterShell.scale.set(0.82, 1.18, 0.82);
+  auraOuterShell.position.y = 0.1;
+  auraOuterShell.userData.noShadow = true;
+
+  const auraGroundRing = new THREE.Mesh(trackGeo(new THREE.RingGeometry(0.46, 0.96, 20)), auraFlameMat);
+  auraGroundRing.rotation.x = -Math.PI / 2;
+  auraGroundRing.position.y = -0.9;
+  auraGroundRing.userData.noShadow = true;
+
+  auraGroup.add(auraInnerShell, auraOuterShell, auraGroundRing);
+
+  const flameGeo = trackGeo(new THREE.ConeGeometry(0.14, 0.85, 5));
+  const flameBlades: { mesh: THREE.Mesh; angle: number; radius: number; baseY: number; phase: number }[] = [];
+  for (let i = 0; i < 10; i++) {
+    const angle = (i / 10) * Math.PI * 2;
+    const radius = 0.48 + (i % 2) * 0.14;
+    const baseY = -0.35 + (i % 3) * 0.24;
+    const blade = new THREE.Mesh(flameGeo, auraFlameMat);
+    blade.position.set(Math.cos(angle) * radius, baseY, Math.sin(angle) * radius);
+    blade.rotation.z = -Math.cos(angle) * 0.18;
+    blade.rotation.x = Math.sin(angle) * 0.18;
+    blade.userData.noShadow = true;
+    auraGroup.add(blade);
+    flameBlades.push({ mesh: blade, angle, radius, baseY, phase: i * 0.83 });
+  }
+
+  const sparkGeo = trackGeo(new THREE.IcosahedronGeometry(0.055, 0));
+  const sparks: { mesh: THREE.Mesh; phase: number; radius: number; speed: number }[] = [];
+  for (let i = 0; i < 14; i++) {
+    const spark = new THREE.Mesh(sparkGeo, auraSparkMat);
+    spark.userData.noShadow = true;
+    auraGroup.add(spark);
+    sparks.push({
+      mesh: spark,
+      phase: i * 0.72,
+      radius: 0.46 + (i % 4) * 0.12,
+      speed: 1.5 + (i % 3) * 0.45,
+    });
+  }
+
+  const auraLight = new THREE.PointLight(0xfbbf24, 0, 10, 1.5);
+  auraLight.position.set(0, 0.35, 0);
+  auraLight.castShadow = false;
+  auraLight.visible = false;
+  auraGroup.add(auraLight);
+
+  // Optional floating multiplayer nameplate
+  if (options.label) {
+    const nameTex = createPlayerNameplateTexture(options.label, accentColor);
+    ownedTex.push(nameTex);
+    const nameMat = trackMat(
+      new THREE.SpriteMaterial({
+        map: nameTex,
+        transparent: true,
+        depthWrite: false,
+      })
+    );
+    const nameSprite = new THREE.Sprite(nameMat);
+    nameSprite.position.set(0, 2.25, 0);
+    nameSprite.scale.set(1.55, 0.39, 1);
+    nameSprite.userData.noShadow = true;
+    group.add(nameSprite);
+  }
 
   // Soft radial contact shadow decal on the ground (kept separate from vertical jump motion)
   const shadowTex = createContactShadowTexture();
@@ -305,6 +483,125 @@ export function createExplorerCharacter(mats: CampusMaterials): ExplorerCharacte
   fillLight.visible = false;
   group.add(fillLight);
 
+  let wasGoldenActive = false;
+  const setGoldenAura = (active: boolean, elapsed: number) => {
+    if (!active) {
+      if (wasGoldenActive) {
+        wasGoldenActive = false;
+        auraGroup.visible = false;
+        auraLight.visible = false;
+        auraLight.intensity = 0;
+
+        skinMat.color.setHex(baseColors.skin);
+        skinMat.emissive.setHex(0x000000);
+        skinMat.emissiveIntensity = 0;
+
+        shirtMat.color.setHex(baseColors.shirt);
+        shirtMat.emissive.setHex(0x000000);
+        shirtMat.emissiveIntensity = 0;
+
+        shortsMat.color.setHex(baseColors.shorts);
+        shortsMat.emissive.setHex(0x000000);
+        shortsMat.emissiveIntensity = 0;
+
+        hairMat.color.setHex(baseColors.hair);
+        hairMat.emissive.setHex(0x000000);
+        hairMat.emissiveIntensity = 0;
+
+        packMat.color.setHex(baseColors.pack);
+        packMat.emissive.setHex(0x000000);
+        packMat.emissiveIntensity = 0;
+
+        tieMat.color.setHex(baseColors.tie);
+        tieMat.emissive.setHex(0x000000);
+        tieMat.emissiveIntensity = 0;
+
+        shoeMat.color.setHex(baseColors.shoe);
+        shoeMat.emissive.setHex(0x000000);
+        shoeMat.emissiveIntensity = 0;
+      }
+      return;
+    }
+
+    wasGoldenActive = true;
+    auraGroup.visible = true;
+    auraLight.visible = true;
+
+    // Rapid shimmering/flickering pulse across the entire golden body & aura
+    const flickerFast = 0.5 + 0.5 * Math.sin(elapsed * 26.0);
+    const flickerMid = 0.5 + 0.5 * Math.sin(elapsed * 13.5 + 1.1);
+    const shimmer = flickerFast * 0.65 + flickerMid * 0.35;
+
+    // Whole-body golden transformation
+    skinMat.color.setHex(0xfde047);
+    skinMat.emissive.setHex(0xf59e0b);
+    skinMat.emissiveIntensity = 0.35 + shimmer * 0.45;
+
+    shirtMat.color.setHex(0xfef08a);
+    shirtMat.emissive.setHex(0xfbbf24);
+    shirtMat.emissiveIntensity = 0.6 + shimmer * 0.8;
+
+    shortsMat.color.setHex(0xd97706);
+    shortsMat.emissive.setHex(0xf59e0b);
+    shortsMat.emissiveIntensity = 0.45 + shimmer * 0.6;
+
+    hairMat.color.setHex(0xfacc15);
+    hairMat.emissive.setHex(0xfef08a);
+    hairMat.emissiveIntensity = 0.75 + shimmer * 0.85;
+
+    packMat.color.setHex(0xf59e0b);
+    packMat.emissive.setHex(0xfde047);
+    packMat.emissiveIntensity = 0.55 + shimmer * 0.7;
+
+    tieMat.color.setHex(0xfef08a);
+    tieMat.emissive.setHex(0xf59e0b);
+    tieMat.emissiveIntensity = 0.65 + shimmer * 0.7;
+
+    shoeMat.color.setHex(0xfef9c3);
+    shoeMat.emissive.setHex(0xfbbf24);
+    shoeMat.emissiveIntensity = 0.5 + shimmer * 0.6;
+
+    // Animate shimmering golden aura envelope, rising flames, ground ring & motes
+    auraInnerMat.opacity = 0.22 + shimmer * 0.26;
+    auraOuterMat.opacity = 0.12 + flickerFast * 0.18;
+    auraFlameMat.opacity = 0.38 + flickerFast * 0.52;
+    auraSparkMat.opacity = 0.55 + flickerMid * 0.45;
+
+    const shellPulse = 0.94 + shimmer * 0.16;
+    auraInnerShell.scale.set(shellPulse, 0.96 + flickerMid * 0.1, shellPulse);
+    auraInnerShell.rotation.y = elapsed * 3.8;
+
+    auraOuterShell.scale.set(0.78 + flickerFast * 0.18, 1.12 + shimmer * 0.22, 0.78 + flickerFast * 0.18);
+    auraOuterShell.rotation.y = -elapsed * 2.6;
+
+    auraGroundRing.rotation.z = elapsed * 4.2;
+    const ringScale = 0.88 + shimmer * 0.32;
+    auraGroundRing.scale.set(ringScale, ringScale, 1);
+
+    auraLight.intensity = 2.8 + shimmer * 3.4;
+
+    for (let i = 0; i < flameBlades.length; i++) {
+      const b = flameBlades[i];
+      const wave = 0.5 + 0.5 * Math.sin(elapsed * 19.0 + b.phase);
+      const lift = ((elapsed * 1.4 + b.phase) % 1) * 0.38;
+      const a = b.angle + elapsed * 2.2;
+      const rad = b.radius * (0.9 + wave * 0.22);
+      b.mesh.position.set(Math.cos(a) * rad, b.baseY + lift, Math.sin(a) * rad);
+      b.mesh.scale.set(0.75 + wave * 0.65, 0.65 + wave * 1.1, 0.75 + wave * 0.65);
+      b.mesh.rotation.y = -a;
+    }
+
+    for (let i = 0; i < sparks.length; i++) {
+      const sp = sparks[i];
+      const u = (elapsed * sp.speed + sp.phase) % 1;
+      const a = sp.phase + elapsed * 3.8 + u * 2.4;
+      const r = sp.radius * (1 - u * 0.25);
+      sp.mesh.position.set(Math.cos(a) * r, -0.75 + u * 1.95, Math.sin(a) * r);
+      const s = Math.sin(u * Math.PI) * (0.7 + 0.6 * flickerFast);
+      sp.mesh.scale.setScalar(Math.max(0.05, s));
+    }
+  };
+
   return {
     group,
     hips,
@@ -316,6 +613,7 @@ export function createExplorerCharacter(mats: CampusMaterials): ExplorerCharacte
     legR,
     shadowMesh,
     fillLight,
+    setGoldenAura,
     dispose: () => {
       for (const g of ownedGeos) g.dispose();
       for (const m of ownedMats) m.dispose();
@@ -333,6 +631,8 @@ export function updateExplorerAnimation(
   dt: number,
   elapsed: number
 ) {
+  handle.setGoldenAura(Boolean(state.goldenAura), elapsed);
+
   const { hips, torso, head, armL, armR, legL, legR, shadowMesh } = handle;
   const moveAmp = THREE.MathUtils.clamp(state.speedRatio, 0, 1.2);
   const isMoving = moveAmp > 0.05;
@@ -380,7 +680,7 @@ export function updateExplorerAnimation(
   legL.rotation.z = THREE.MathUtils.damp(legL.rotation.z, 0, 14, dt);
   legR.rotation.z = THREE.MathUtils.damp(legR.rotation.z, 0, 14, dt);
 
-  // Seated pose on benches, chairs, auditorium & sala seats
+  // Seated pose on benches, chairs, cars, auditorium & sala seats
   if (state.seated) {
     const breath = Math.sin(elapsed * 2.1);
     hips.position.y = THREE.MathUtils.damp(hips.position.y, 0.32, 16, dt);

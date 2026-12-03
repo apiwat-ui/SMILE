@@ -26,6 +26,8 @@ export default function App() {
   const [walkMode, setWalkMode] = useState<boolean>(false);
   const [walkPrompt, setWalkPrompt] = useState<WalkActionPrompt | null>(null);
   const [walkBanner, setWalkBanner] = useState<string | null>(null);
+  const [onlineCount, setOnlineCount] = useState<number>(1);
+  const [goldenAuraActive, setGoldenAuraActive] = useState<boolean>(false);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(true);
   const [musicEnabled, setMusicEnabled] = useState<boolean>(true);
   const [resetToken, setResetToken] = useState<number>(0);
@@ -229,6 +231,8 @@ export default function App() {
             onEnterWalkMode={handleEnterWalkMode}
             onWalkPromptChange={setWalkPrompt}
             onWalkBannerChange={setWalkBanner}
+            onOnlineCountChange={setOnlineCount}
+            onGoldenAuraChange={setGoldenAuraActive}
             onWebglError={setWebglError}
           />
           <HudOverlay
@@ -240,6 +244,8 @@ export default function App() {
             walkMode={walkMode}
             walkPrompt={walkPrompt}
             walkBanner={walkBanner}
+            onlineCount={onlineCount}
+            goldenAuraActive={goldenAuraActive}
             dockCollapsed={dockCollapsed}
             musicEnabled={musicEnabled}
             onSelectLocation={handleManualSelect}

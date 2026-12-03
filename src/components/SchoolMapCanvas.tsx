@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CAMPUS_LOCATIONS, CampusLocation, CampusZone } from '../data/campusLocations';
+import { NetPlayerState } from '../shared/multiplayerProtocol';
 import { AnimatedSceneHandles, AnimatedSportBall, buildNangrongCampus } from '../three/builders';
 import {
   buildCampusCollisionWorld,
@@ -10,13 +11,18 @@ import {
   resolvePlayerCollisions,
 } from '../three/campusCollision';
 import { createCampusMaterials, CampusMaterials } from '../three/materials';
+import { MultiplayerClient } from '../three/multiplayerClient';
 import {
   createEjectedNpcActor,
   createExplorerCharacter,
   ExplorerCharacterHandle,
   updateExplorerAnimation,
 } from '../three/playerCharacter';
-import { WalkActionPrompt, WalkInteractionManager } from '../three/walkInteractions';
+import {
+  computeVehicleSeatWorldPose,
+  WalkActionPrompt,
+  WalkInteractionManager,
+} from '../three/walkInteractions';
 
 export type LightingMode = 'day' | 'evening' | 'night' | 'lateNight';
 export type LabelMode = 'priority' | 'all' | 'hidden';
@@ -45,6 +51,8 @@ interface SchoolMapCanvasProps {
   onEnterWalkMode: () => void;
   onWalkPromptChange?: (prompt: WalkActionPrompt | null) => void;
   onWalkBannerChange?: (banner: string | null) => void;
+  onOnlineCountChange?: (count: number) => void;
+  onGoldenAuraChange?: (active: boolean) => void;
   onWebglError?: (msg: string) => void;
 }
 
@@ -77,6 +85,8 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
   onEnterWalkMode,
   onWalkPromptChange,
   onWalkBannerChange,
+  onOnlineCountChange,
+  onGoldenAuraChange,
   onWebglError,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -97,6 +107,8 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
   const onEnterWalkModeRef = useRef(onEnterWalkMode);
   const onWalkPromptRef = useRef(onWalkPromptChange);
   const onWalkBannerRef = useRef(onWalkBannerChange);
+  const onOnlineCountRef = useRef(onOnlineCountChange);
+  const onGoldenAuraRef = useRef(onGoldenAuraChange);
 
   const cameraFlightRef = useRef<{
     active: boolean;
@@ -478,6 +490,8 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     onEnterWalkModeRef.current = onEnterWalkMode;
     onWalkPromptRef.current = onWalkPromptChange;
     onWalkBannerRef.current = onWalkBannerChange;
+    onOnlineCountRef.current = onOnlineCountChange;
+    onGoldenAuraRef.current = onGoldenAuraChange;
   }, [
     onSelectLocation,
     onAdvanceAutoPreview,
@@ -485,6 +499,8 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     onEnterWalkMode,
     onWalkPromptChange,
     onWalkBannerChange,
+    onOnlineCountChange,
+    onGoldenAuraChange,
   ]);
 
   useEffect(() => {
@@ -694,6 +710,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     const walkInteractions = new WalkInteractionManager(animHandles, collisionWorld, ejectedNpc);
     let lastEmittedPromptKey: string | null = null;
     let lastEmittedBanner: string | null = null;
+    let lastEmittedGoldenAura = false;
 
     const emitWalkUi = (prompt: WalkActionPrompt | null, banner: string | null) => {
       const nextKey = prompt ? `${prompt.kind}:${prompt.label}` : null;
@@ -705,6 +722,64 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         lastEmittedBanner = banner;
         onWalkBannerRef.current?.(banner);
       }
+    };
+
+    const emitGoldenAuraUi = (active: boolean) => {
+      if (active !== lastEmittedGoldenAura) {
+        lastEmittedGoldenAura = active;
+        onGoldenAuraRef.current?.(active);
+      }
+    };
+
+    // Real-time Multiplayer Remote Players Pool
+    interface RemotePlayerEntry {
+      state: NetPlayerState;
+      handle: ExplorerCharacterHandle;
+      pos: THREE.Vector3;
+      yaw: number;
+      stridePhase: number;
+    }
+    const remotePlayers = new Map<string, RemotePlayerEntry>();
+    const _remoteSeatPos = new THREE.Vector3();
+
+    const spawnOrUpdateRemotePlayer = (p: NetPlayerState, snap = false) => {
+      let entry = remotePlayers.get(p.id);
+      if (!entry) {
+        const handle = createExplorerCharacter(mats, {
+          accentColor: p.colorHex,
+          label: p.name,
+        });
+        handle.group.position.set(p.x, p.y, p.z);
+        handle.group.rotation.y = p.yaw;
+        handle.group.visible = p.walkMode;
+        handle.shadowMesh.position.set(p.x, p.y + 0.03, p.z);
+        handle.shadowMesh.visible = p.walkMode;
+        scene.add(handle.group);
+        scene.add(handle.shadowMesh);
+        entry = {
+          state: p,
+          handle,
+          pos: new THREE.Vector3(p.x, p.y, p.z),
+          yaw: p.yaw,
+          stridePhase: 0,
+        };
+        remotePlayers.set(p.id, entry);
+      } else {
+        entry.state = p;
+        if (snap) {
+          entry.pos.set(p.x, p.y, p.z);
+          entry.yaw = p.yaw;
+        }
+      }
+    };
+
+    const removeRemotePlayer = (id: string) => {
+      const entry = remotePlayers.get(id);
+      if (!entry) return;
+      scene.remove(entry.handle.group);
+      scene.remove(entry.handle.shadowMesh);
+      entry.handle.dispose();
+      remotePlayers.delete(id);
     };
 
     const playerHandle = createExplorerCharacter(mats);
@@ -731,6 +806,85 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     let lastManualLookTime = 0;
     let walkEntrySmoothUntil = 0;
 
+    const mpClient = new MultiplayerClient({
+      onInit: (msg) => {
+        for (const id of Array.from(remotePlayers.keys())) {
+          removeRemotePlayer(id);
+        }
+        walkInteractions.clearNetworkState();
+        walkInteractions.setSelfId(msg.selfId);
+        walkInteractions.applyRemoteCropsMap(msg.cropsReadyAt);
+        for (let i = 0; i < msg.vehicles.length; i++) {
+          walkInteractions.applyRemoteVehicleState(msg.vehicles[i]);
+        }
+        for (let i = 0; i < msg.balls.length; i++) {
+          walkInteractions.applyRemoteBallState(msg.balls[i], '');
+        }
+        for (let i = 0; i < msg.players.length; i++) {
+          spawnOrUpdateRemotePlayer(msg.players[i], true);
+        }
+        onOnlineCountRef.current?.(msg.onlineCount);
+        mpClient.sendPlayerUpdate(
+          {
+            walkMode: walkModeRef.current,
+            x: playerPos.x,
+            y: playerPos.y,
+            z: playerPos.z,
+            yaw: playerYaw,
+            speedRatio: 0,
+            sprinting: false,
+            grounded: true,
+            verticalVel: 0,
+            airHeight: 0,
+            seated: false,
+            ridingMoto: false,
+            kickProgress: 0,
+            jumpKickProgress: 0,
+            somersaultProgress: 0,
+            holdingBall: false,
+            goldenAura: walkInteractions.isGoldenAuraActive(),
+            vehicleIdx: walkInteractions.getActiveVehicleInfo().idx,
+            vehicleSeat: walkInteractions.getActiveVehicleInfo().seat,
+          },
+          true
+        );
+      },
+      onPlayerJoined: (player, onlineCount) => {
+        spawnOrUpdateRemotePlayer(player, true);
+        onOnlineCountRef.current?.(onlineCount);
+      },
+      onPlayerState: (player) => {
+        spawnOrUpdateRemotePlayer(player, false);
+      },
+      onPlayerLeft: (id, onlineCount) => {
+        removeRemotePlayer(id);
+        onOnlineCountRef.current?.(onlineCount);
+      },
+      onVehicleUpdate: (vehicle, hijackedBy) => {
+        walkInteractions.applyRemoteVehicleState(vehicle, hijackedBy);
+      },
+      onVehicleDenied: (vehicleIdx, reason) => {
+        walkInteractions.applyRemoteVehicleDenied(vehicleIdx, reason);
+      },
+      onCropUpdate: (cropIdx, readyAt, harvestedByName) => {
+        walkInteractions.applyRemoteCropUpdate(cropIdx, readyAt, harvestedByName);
+      },
+      onSportBall: (ball, actorId) => {
+        walkInteractions.applyRemoteBallState(ball, actorId);
+      },
+      onOnlineCountChange: (count) => {
+        onOnlineCountRef.current?.(count);
+      },
+    });
+
+    walkInteractions.setNetworkCallbacks({
+      onVehicleEnter: (payload) => mpClient.sendVehicleEnter(payload),
+      onVehicleExit: (vehicleIdx) => mpClient.sendVehicleExit(vehicleIdx),
+      onVehicleState: (payload) => mpClient.sendVehicleState(payload),
+      onCropHarvest: (cropIdx) => mpClient.sendCropHarvest(cropIdx),
+      onSportBall: (payload) => mpClient.sendSportBall(payload),
+    });
+
     playerHandle.group.position.copy(playerPos);
     playerHandle.group.rotation.y = playerYaw;
     playerHandle.group.visible = walkModeRef.current;
@@ -745,25 +899,75 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
 
     const onWalkModeChanged = (active: boolean) => {
       controls.enabled = !active;
-      playerHandle.group.visible = active && !walkInteractions.isDriving();
-      playerHandle.shadowMesh.visible = active && !walkInteractions.isDriving();
+      playerHandle.group.visible = active;
+      playerHandle.shadowMesh.visible = active;
       if (active) {
         cameraFlightRef.current.active = false;
         camYaw = playerYaw;
         camPitch = 0.34;
         walkEntrySmoothUntil = performance.now() + 900;
+        mpClient.sendPlayerUpdate(
+          {
+            walkMode: true,
+            x: playerPos.x,
+            y: playerPos.y,
+            z: playerPos.z,
+            yaw: playerYaw,
+            speedRatio: 0,
+            sprinting: false,
+            grounded: true,
+            verticalVel: 0,
+            airHeight: 0,
+            seated: false,
+            ridingMoto: false,
+            kickProgress: 0,
+            jumpKickProgress: 0,
+            somersaultProgress: 0,
+            holdingBall: false,
+            goldenAura: false,
+            vehicleIdx: null,
+            vehicleSeat: null,
+          },
+          true
+        );
       } else {
-        walkInteractions.reset();
+        walkInteractions.exitLocalOnlyForWalkExit();
         airTime = 0;
         hasAirJump = false;
         somersaultTimer = 0;
         emitWalkUi(null, null);
+        emitGoldenAuraUi(false);
+        playerHandle.setGoldenAura(false, 0);
         lookDragging = false;
         lookPointerId = null;
         camera.fov = baseFov;
         camera.updateProjectionMatrix();
         controls.target.set(playerPos.x, playerPos.y + 1.4, playerPos.z);
         controls.update();
+        mpClient.sendPlayerUpdate(
+          {
+            walkMode: false,
+            x: playerPos.x,
+            y: playerPos.y,
+            z: playerPos.z,
+            yaw: playerYaw,
+            speedRatio: 0,
+            sprinting: false,
+            grounded: true,
+            verticalVel: 0,
+            airHeight: 0,
+            seated: false,
+            ridingMoto: false,
+            kickProgress: 0,
+            jumpKickProgress: 0,
+            somersaultProgress: 0,
+            holdingBall: false,
+            goldenAura: false,
+            vehicleIdx: null,
+            vehicleSeat: null,
+          },
+          true
+        );
       }
     };
     if (walkModeRef.current) {
@@ -1153,6 +1357,12 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
           sprint: sprintHeld,
           jumpPressed: jumpBuffered,
           actionTrigger: wi.actionTrigger,
+          getRemotePlayerPose: (id, outPos) => {
+            const entry = remotePlayers.get(id);
+            if (!entry || !entry.state.walkMode) return null;
+            outPos.copy(entry.pos);
+            return entry.yaw;
+          },
           setPlayerPos: (x, y, z) => playerPos.set(x, y, z),
           setPlayerYaw: (y) => {
             playerYaw = y;
@@ -1162,33 +1372,43 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
           },
         });
         emitWalkUi(walkOut.prompt, walkOut.banner);
+        emitGoldenAuraUi(walkOut.goldenAura);
+
+        let netSpeedRatio = 0;
+        let netRidingMoto = false;
+        let netAirHeight = 0;
+        let netSeated = walkOut.seated;
+        const netSomersault = somersaultTimer > 0 ? 1 - somersaultTimer / SOMERSAULT_DURATION : 0;
 
         if (walkOut.drivingCar) {
           const isMoto = walkOut.drivingType === 'motorcycle';
-          playerHandle.group.visible = isMoto;
+          netRidingMoto = isMoto;
+          netSeated = !isMoto;
+          playerHandle.group.visible = true;
           playerHandle.shadowMesh.visible = isMoto;
           const carInfo = walkInteractions.getCarTransform(_trackPos);
           if (carInfo) {
-            if (isMoto) {
-              playerHandle.group.position.copy(playerPos);
-              playerHandle.group.rotation.y = playerYaw;
-              playerHandle.shadowMesh.position.set(playerPos.x, playerPos.y + 0.02, playerPos.z);
-              updateExplorerAnimation(
-                playerHandle,
-                {
-                  speedRatio: Math.abs(carInfo.speed) / 18,
-                  sprinting: sprintHeld,
-                  grounded: true,
-                  verticalVel: 0,
-                  airHeight: 0,
-                  landingSquash: 0,
-                  stridePhase: 0,
-                  ridingMoto: true,
-                },
-                dt,
-                elapsed
-              );
-            }
+            netSpeedRatio = Math.abs(carInfo.speed) / 18;
+            playerHandle.group.position.copy(playerPos);
+            playerHandle.group.rotation.y = playerYaw;
+            playerHandle.shadowMesh.position.set(playerPos.x, playerPos.y + 0.02, playerPos.z);
+            updateExplorerAnimation(
+              playerHandle,
+              {
+                speedRatio: netSpeedRatio,
+                sprinting: sprintHeld,
+                grounded: true,
+                verticalVel: 0,
+                airHeight: 0,
+                landingSquash: 0,
+                stridePhase: 0,
+                ridingMoto: isMoto,
+                seated: !isMoto,
+                goldenAura: walkOut.goldenAura,
+              },
+              dt,
+              elapsed
+            );
 
             const chaseYaw = isMoto
               ? carInfo.yaw
@@ -1228,6 +1448,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
           playerHandle.shadowMesh.visible = true;
 
           const horizSpeed = walkOut.seated ? 0 : Math.hypot(velX, velZ);
+          netSpeedRatio = horizSpeed / 12.8;
           if (
             walkOut.jumpKickProgress <= 0 &&
             !walkOut.seated &&
@@ -1252,6 +1473,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
           }
 
           groundY = getSupportHeightAt(playerPos.x, playerPos.z, playerPos.y, collisionWorld);
+          netAirHeight = walkOut.seated ? 0 : Math.max(0, playerPos.y - groundY);
           stridePhase += horizSpeed * dt * (isSprinting ? 1.45 : 1.85);
           playerHandle.group.position.copy(playerPos);
           playerHandle.group.rotation.y = playerYaw;
@@ -1260,19 +1482,19 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
           updateExplorerAnimation(
             playerHandle,
             {
-              speedRatio: horizSpeed / 12.8,
+              speedRatio: netSpeedRatio,
               sprinting: isSprinting,
               grounded: grounded || walkOut.seated,
               verticalVel,
-              airHeight: walkOut.seated ? 0 : Math.max(0, playerPos.y - groundY),
+              airHeight: netAirHeight,
               landingSquash,
               stridePhase,
               seated: walkOut.seated,
               kickProgress: walkOut.kickProgress,
               jumpKickProgress: walkOut.jumpKickProgress,
-              somersaultProgress:
-                somersaultTimer > 0 ? 1 - somersaultTimer / SOMERSAULT_DURATION : 0,
+              somersaultProgress: netSomersault,
               holdingBall: walkOut.holdingBall,
+              goldenAura: walkOut.goldenAura,
             },
             dt,
             elapsed
@@ -1304,7 +1526,32 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
             camera.updateProjectionMatrix();
           }
         }
-      } else if (cameraFlightRef.current.active) {
+
+        mpClient.sendPlayerUpdate({
+          walkMode: true,
+          x: playerPos.x,
+          y: playerPos.y,
+          z: playerPos.z,
+          yaw: playerYaw,
+          speedRatio: netSpeedRatio,
+          sprinting: isSprinting,
+          grounded: grounded || netSeated || walkOut.drivingCar,
+          verticalVel,
+          airHeight: netAirHeight,
+          seated: netSeated,
+          ridingMoto: netRidingMoto,
+          kickProgress: walkOut.kickProgress,
+          jumpKickProgress: walkOut.jumpKickProgress,
+          somersaultProgress: netSomersault,
+          holdingBall: walkOut.holdingBall,
+          goldenAura: walkOut.goldenAura,
+          vehicleIdx: walkOut.vehicleIdx,
+          vehicleSeat: walkOut.vehicleSeat,
+        });
+      } else {
+        walkInteractions.tickPassive(dt);
+        emitGoldenAuraUi(false);
+        if (cameraFlightRef.current.active) {
         _camGoal.copy(cameraFlightRef.current.camPos);
         _targetGoal.copy(cameraFlightRef.current.targetPos);
         const lambda = autoPreviewModeRef.current !== 'off' ? 3.2 : 4.2;
@@ -1337,6 +1584,80 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
           autoDwellTimerRef.current = 0;
           onAdvanceAutoPreviewRef.current();
         }
+      }
+      }
+
+      // Render & interpolate all online remote players (including 2-seat co-riders & golden aura!)
+      for (const entry of remotePlayers.values()) {
+        const rs = entry.state;
+        const showRemote = rs.walkMode;
+        entry.handle.group.visible = showRemote;
+        entry.handle.shadowMesh.visible = showRemote && !(rs.vehicleIdx !== null && rs.seated);
+        entry.handle.fillLight.visible =
+          showRemote && (curMode === 'night' || curMode === 'lateNight');
+        entry.handle.fillLight.intensity =
+          curMode === 'lateNight' ? 1.4 : curMode === 'night' ? 0.8 : 0;
+
+        if (!showRemote) {
+          entry.handle.setGoldenAura(false, elapsed);
+          continue;
+        }
+
+        const mountedCar =
+          rs.vehicleIdx !== null ? animHandles.driveableCars[rs.vehicleIdx] : undefined;
+        if (mountedCar && rs.vehicleSeat !== null) {
+          const seatYaw = computeVehicleSeatWorldPose(
+            mountedCar.vehicleType,
+            mountedCar.mesh.position,
+            mountedCar.mesh.rotation.y,
+            rs.vehicleSeat,
+            _remoteSeatPos
+          );
+          entry.pos.copy(_remoteSeatPos);
+          entry.yaw = seatYaw;
+        } else {
+          const posFactor = 1 - Math.exp(-16 * dt);
+          entry.pos.x = THREE.MathUtils.lerp(entry.pos.x, rs.x, posFactor);
+          entry.pos.y = THREE.MathUtils.lerp(entry.pos.y, rs.y, posFactor);
+          entry.pos.z = THREE.MathUtils.lerp(entry.pos.z, rs.z, posFactor);
+          const yawDiff = Math.atan2(
+            Math.sin(rs.yaw - entry.yaw),
+            Math.cos(rs.yaw - entry.yaw)
+          );
+          entry.yaw += yawDiff * posFactor;
+        }
+
+        const remoteHoriz = rs.speedRatio * 12.8;
+        entry.stridePhase += remoteHoriz * dt * (rs.sprinting ? 1.45 : 1.85);
+        entry.handle.group.position.copy(entry.pos);
+        entry.handle.group.rotation.y = entry.yaw;
+        entry.handle.shadowMesh.position.set(
+          entry.pos.x,
+          Math.max(0.03, entry.pos.y - rs.airHeight + 0.03),
+          entry.pos.z
+        );
+
+        updateExplorerAnimation(
+          entry.handle,
+          {
+            speedRatio: rs.speedRatio,
+            sprinting: rs.sprinting,
+            grounded: rs.grounded,
+            verticalVel: rs.verticalVel,
+            airHeight: rs.airHeight,
+            landingSquash: 0,
+            stridePhase: entry.stridePhase,
+            seated: rs.seated,
+            ridingMoto: rs.ridingMoto,
+            kickProgress: rs.kickProgress,
+            jumpKickProgress: rs.jumpKickProgress,
+            somersaultProgress: rs.somersaultProgress,
+            holdingBall: rs.holdingBall,
+            goldenAura: rs.goldenAura,
+          },
+          dt,
+          elapsed
+        );
       }
 
       // Gentle ambient animations
@@ -1703,6 +2024,13 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       renderer.domElement.removeEventListener('wheel', onWheel);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       controls.dispose();
+      mpClient.dispose();
+      for (const entry of remotePlayers.values()) {
+        scene.remove(entry.handle.group);
+        scene.remove(entry.handle.shadowMesh);
+        entry.handle.dispose();
+      }
+      remotePlayers.clear();
       playerHandle.dispose();
       ejectedNpc.dispose();
       mats.disposeAll();

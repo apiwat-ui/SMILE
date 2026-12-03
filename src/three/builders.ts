@@ -74,6 +74,12 @@ export interface CropPlotHandle {
   sproutGroup: THREE.Group;
 }
 
+export interface EdibleFoodHandle {
+  id: string;
+  label: string;
+  worldPos: THREE.Vector3;
+}
+
 export interface InteractiveFootballMeta {
   ball: AnimatedSportBall;
   courtCenterX: number;
@@ -205,6 +211,7 @@ export interface AnimatedSceneHandles {
   walkable: WalkableGeometryRegistry;
   driveableCars: DriveableCarHandle[];
   cropPlots: CropPlotHandle[];
+  edibleFoods: EdibleFoodHandle[];
   interactiveFootball: InteractiveFootballMeta | null;
   interactiveBasketballs: InteractiveBasketballMeta[];
   interactiveVolleyballs: InteractiveVolleyballMeta[];
@@ -830,10 +837,10 @@ function createSchoolBuilding(opts: {
 
   // Floor balcony ledges & front guard railings pushed cleanly to z = depth/2 + balcD - 0.08
   const frontRailZ = depth / 2 + balcD - 0.08;
-  const f0OpenGaps: [number, number][] = [
-    [-2.4, 2.4],
+  const f0OpenGaps: [number, number][] = ([
+    [-2.4, 2.4] as [number, number],
     ...slots.map((sl) => [sl.x - 1.15, sl.x + 1.15] as [number, number]),
-  ].sort((a, b) => a[0] - b[0]);
+  ]).sort((a, b) => a[0] - b[0]);
 
   for (let f = 0; f < floors; f++) {
     const fy = 0.5 + f * floorHeight;
@@ -1124,23 +1131,67 @@ function createGardenSala(mats: CampusMaterials): THREE.Group {
   return g;
 }
 
-// Helper: Cute low-poly car (+X is front bumper, +Y up)
+// Helper: Cute low-poly 2-seat car (+X is front bumper, +Y up) with clear cabin windows for 2 visible riders
 function createLowPolyCar(colorHex: number, mats: CampusMaterials): THREE.Group {
   const g = new THREE.Group();
   const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.35, metalness: 0.25, flatShading: true });
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.9, 1.75), bodyMat);
-  chassis.position.y = 0.65;
-  g.add(chassis);
 
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.75, 1.5), mats.wallWhite);
-  cabin.position.set(-0.15, 1.4, 0);
-  g.add(cabin);
+  // Lower body shell (hood, trunk & side doors, leaving cabin well clear at y=0.58..0.94 so 2 riders fit cleanly)
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.72, 1.75), bodyMat);
+  hood.position.set(1.18, 0.58, 0);
+  const trunk = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.72, 1.75), bodyMat);
+  trunk.position.set(-1.35, 0.58, 0);
+  const floorPan = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.26, 1.72), mats.wallMatteBlack);
+  floorPan.position.set(-0.22, 0.35, 0);
+  const doorL = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.48, 0.14), bodyMat);
+  doorL.position.set(-0.18, 0.7, -0.8);
+  const doorR = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.48, 0.14), bodyMat);
+  doorR.position.set(-0.18, 0.7, 0.8);
+  g.add(hood, trunk, floorPan, doorL, doorR);
 
-  // Front windshield & rear window
-  const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.58, 1.38), mats.blackGlossyGlass);
-  windshield.position.set(0.76, 1.38, 0);
-  const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 1.34), mats.blackGlossyGlass);
-  rearGlass.position.set(-1.06, 1.38, 0);
+  // Two side-by-side interior seats (+Z right-hand driver, -Z left-hand passenger) & steering wheel
+  for (const sz of [-0.36, 0.36]) {
+    const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.52), mats.roofDarkGrey);
+    cushion.position.set(-0.22, 0.56, sz);
+    const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.54, 0.5), mats.roofDarkGrey);
+    backrest.position.set(-0.46, 0.84, sz);
+    g.add(cushion, backrest);
+  }
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.32, 1.46), mats.wallMatteBlack);
+  dash.position.set(0.56, 0.82, 0);
+  const steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.03, 6, 12), mats.wallMatteBlack);
+  steerWheel.rotation.y = Math.PI / 2;
+  steerWheel.rotation.x = 0.35;
+  steerWheel.position.set(0.38, 1.02, 0.36);
+  g.add(dash, steerWheel);
+
+  // Roof + 4 sleek corner pillars + clear windshield & side glass
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.11, 1.56), mats.wallWhite);
+  roof.position.set(-0.18, 1.88, 0);
+  g.add(roof);
+  for (const [px, pz] of [
+    [0.68, -0.72],
+    [0.68, 0.72],
+    [-1.04, -0.72],
+    [-1.04, 0.72],
+  ] as [number, number][]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.94, 0.12), mats.wallWhite);
+    pillar.position.set(px, 1.4, pz);
+    g.add(pillar);
+  }
+
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.86, 1.36), mats.clearGalleryGlass);
+  windshield.position.set(0.68, 1.4, 0);
+  windshield.userData.noShadow = true;
+  const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.82, 1.34), mats.clearGalleryGlass);
+  rearGlass.position.set(-1.04, 1.4, 0);
+  rearGlass.userData.noShadow = true;
+  for (const gz of [-0.73, 0.73]) {
+    const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.82, 0.06), mats.clearGalleryGlass);
+    sideGlass.position.set(-0.18, 1.4, gz);
+    sideGlass.userData.noShadow = true;
+    g.add(sideGlass);
+  }
   g.add(windshield, rearGlass);
 
   // Front headlights (+X) & rear taillights (-X)
@@ -1499,8 +1550,8 @@ function createParkedMotorcycle(
   chassis.position.set(0, 0.52, -0.04);
   g.add(chassis);
 
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.54), mats.wallMatteBlack);
-  seat.position.set(0, 0.74, -0.14);
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.72), mats.wallMatteBlack);
+  seat.position.set(0, 0.74, -0.22);
   g.add(seat);
 
   const shield = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.58, 0.22), bodyMat);
@@ -1752,6 +1803,7 @@ export function buildNangrongCampus(
     walkable: { floors: [], ramps: [], walls: [], seats: [] },
     driveableCars: [],
     cropPlots: [],
+    edibleFoods: [],
     interactiveFootball: null,
     interactiveBasketballs: [],
     interactiveVolleyballs: [],
@@ -3215,6 +3267,11 @@ export function buildNangrongCampus(
 
     // Interior Cafe Gun-Eng details: seating tables, coffee bar counter, AC units, TVs
     buildCafeGunEngInterior(g, mats, handles);
+    handles.edibleFoods.push({
+      id: 'food-cafe-counter',
+      label: 'เบเกอรี่และเครื่องดื่ม คาเฟ่กั๋นเอ๋ง',
+      worldPos: new THREE.Vector3(6 - 2.4, 0.42, -32 - 1.6),
+    });
 
     // Register Cafe courtyard & indoor walkable floors, glass walls, counter, tables & 8 indoor seats
     registerBoxFloor(W, -10.0, -0.6, 30.0, 20.8, 0.14, 6, -32);
@@ -4239,6 +4296,12 @@ export function buildNangrongCampus(
     enableShadows(vmGroup);
     tagClickable(vmGroup, 'council-room', handles);
     scene.add(vmGroup);
+
+    handles.edibleFoods.push(
+      { id: 'food-vm-water', label: 'น้ำดื่มเย็นๆ (ตู้กด)', worldPos: new THREE.Vector3(-54.0, 0.16, -41.6) },
+      { id: 'food-vm-cola', label: 'น้ำโค้กเย็นชื่นใจ (ตู้กด)', worldPos: new THREE.Vector3(-54.0, 0.16, -40.0) },
+      { id: 'food-vm-snack', label: 'ขนมกรุบกรอบ (ตู้กด)', worldPos: new THREE.Vector3(-54.0, 0.16, -38.4) }
+    );
   }
   {
     const bank = buildOneStoryUnit('school-bank', -39, -40, 7.5, 6.2, mats.wallWhite, mats.pinkBankMat, true);
@@ -4548,6 +4611,11 @@ export function buildNangrongCampus(
     enableShadows(g);
     tagClickable(g, 'school-shops', handles);
     scene.add(g);
+
+    handles.edibleFoods.push(
+      { id: 'food-shop-1', label: 'ลูกชิ้นทอด ร้านค้าโรงเรียน', worldPos: new THREE.Vector3(-31.2, 0.32, -72.0) },
+      { id: 'food-shop-2', label: 'ขนมและน้ำปั่น ร้านค้าโรงเรียน', worldPos: new THREE.Vector3(-42.8, 0.32, -72.0) }
+    );
   }
 
   // 4.8 บ้านพักครูจีน (1 หลัง ถัดจากร้านค้า — รูปแบบเหมือนบ้านพักครูปกติ)
@@ -5438,6 +5506,13 @@ export function buildNangrongCampus(
       const sign = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.52, 0.1), mats.cafeMenuTvMat);
       sign.position.set(stX, 3.42, -4.62);
       g.add(counter, topBar, awning, sign);
+
+      const stallLabels = ['ข้าวราดแกงโรงอาหาร', 'ก๋วยเตี๋ยวโรงอาหาร', 'เครื่องดื่มโรงอาหาร', 'ขนมหวานโรงอาหาร'];
+      handles.edibleFoods.push({
+        id: `food-canteen-${i}`,
+        label: stallLabels[i],
+        worldPos: new THREE.Vector3(37.8 + stX, 0.35, -12.0 - 2.3),
+      });
     }
     registerBoxWall(W, 0, -3.65, 14.4, 1.4, 0.35, 2.6, 37.8, -12.0);
 

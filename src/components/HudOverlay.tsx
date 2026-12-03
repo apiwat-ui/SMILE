@@ -14,8 +14,10 @@ import {
   Play,
   RotateCcw,
   RotateCw,
+  Sparkles,
   Sun,
   Sunset,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -38,6 +40,8 @@ interface HudOverlayProps {
   walkMode: boolean;
   walkPrompt: WalkActionPrompt | null;
   walkBanner: string | null;
+  onlineCount: number;
+  goldenAuraActive: boolean;
   dockCollapsed: boolean;
   musicEnabled: boolean;
   onSelectLocation: (id: string | null) => void;
@@ -62,6 +66,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   walkMode,
   walkPrompt,
   walkBanner,
+  onlineCount,
+  goldenAuraActive,
   dockCollapsed,
   musicEnabled,
   onSelectLocation,
@@ -195,6 +201,15 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <Footprints className={`h-4 w-4 shrink-0 ${walkMode ? 'text-amber-300' : 'text-sky-400'}`} />
             <span>{walkMode ? 'หยุดเดิน' : 'เดินสำรวจ'}</span>
           </button>
+
+          <div
+            aria-label={`ผู้เล่นออนไลน์ ${onlineCount} คน`}
+            title={`มีผู้เล่นกำลังเชื่อมต่อพร้อมกัน ${onlineCount} คน`}
+            className="hidden sm:flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-emerald-400/35 bg-[#090e1a]/90 px-3 py-2 text-xs font-semibold text-emerald-200 shadow-[0_14px_38px_rgba(2,6,23,0.45)] whitespace-nowrap"
+          >
+            <Users className="h-4 w-4 shrink-0 text-emerald-400" />
+            <span className="tabular-nums">ออนไลน์ {onlineCount} คน</span>
+          </div>
         </div>
 
         {/* Top-Right: Desktop/Tablet Location Info Card */}
@@ -281,25 +296,37 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         )}
       </div>
 
-      {/* Walk Mode Score / Status Banner & Interactive Action Prompt */}
-      {walkMode && (walkBanner || walkPrompt) && (
+      {/* Walk Mode Score / Status Banner, Golden Aura Status & Interactive Action Prompt */}
+      {walkMode && (walkBanner || walkPrompt || goldenAuraActive) && (
         <div className="pointer-events-none flex flex-col items-center gap-2">
+          {goldenAuraActive && (
+            <div className="flex items-center gap-1.5 rounded-xl border border-amber-300/75 bg-amber-950/90 px-3.5 py-1.5 text-xs font-bold text-amber-200 shadow-[0_12px_30px_rgba(245,158,11,0.3)]">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+              <span>พลังออร่าสีทองกะพริบ · กด Space ซ้ำเพื่อกระโดดหมุนตัว</span>
+            </div>
+          )}
           {walkBanner && (
             <div className="rounded-xl border border-amber-300/60 bg-[#090e1a]/95 px-4 py-2 text-sm font-bold text-amber-200 shadow-[0_14px_34px_rgba(2,6,23,0.65)]">
               {walkBanner}
             </div>
           )}
           {walkPrompt && (
-            <button
-              type="button"
-              onClick={onTriggerWalkAction}
-              className="pointer-events-auto hidden md:flex items-center gap-2 rounded-xl border border-emerald-400/70 bg-[#090e1a]/95 px-4 py-2 text-xs font-bold text-emerald-200 shadow-[0_14px_36px_rgba(2,6,23,0.6)] transition-colors duration-150 hover:border-emerald-300 hover:bg-emerald-500/25 hover:text-white"
-            >
-              <span className="rounded bg-emerald-400/20 px-1.5 py-0.5 font-mono text-[11px] text-emerald-300">
-                E
-              </span>
-              <span>{walkPrompt.label.replace(/\s*\(E[^)]*\)/, '')}</span>
-            </button>
+            walkPrompt.kind === 'vehicle-full' ? (
+              <div className="hidden md:flex items-center gap-2 rounded-xl border border-rose-400/60 bg-[#090e1a]/95 px-4 py-2 text-xs font-bold text-rose-200 shadow-[0_14px_36px_rgba(2,6,23,0.6)]">
+                <span>{walkPrompt.label}</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onTriggerWalkAction}
+                className="pointer-events-auto hidden md:flex items-center gap-2 rounded-xl border border-emerald-400/70 bg-[#090e1a]/95 px-4 py-2 text-xs font-bold text-emerald-200 shadow-[0_14px_36px_rgba(2,6,23,0.6)] transition-colors duration-150 hover:border-emerald-300 hover:bg-emerald-500/25 hover:text-white"
+              >
+                <span className="rounded bg-emerald-400/20 px-1.5 py-0.5 font-mono text-[11px] text-emerald-300">
+                  E
+                </span>
+                <span>{walkPrompt.label.replace(/\s*\(E[^)]*\)/, '')}</span>
+              </button>
+            )
           )}
         </div>
       )}

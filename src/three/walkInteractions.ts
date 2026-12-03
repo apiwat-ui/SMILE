@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import {
+  NetBallState,
+  NetSportKind,
+  NetVehicleState,
+} from '../shared/multiplayerProtocol';
+import {
   AnimatedSceneHandles,
   InteractiveBasketballMeta,
   InteractiveVolleyballMeta,
@@ -21,14 +26,51 @@ export type WalkActionKind =
   | 'volley'
   | 'enter-car'
   | 'enter-moto'
+  | 'enter-passenger'
+  | 'vehicle-full'
   | 'hijack-vehicle'
   | 'exit-car'
   | 'harvest-crop'
-  | 'regrow-wait';
+  | 'regrow-wait'
+  | 'eat-food';
 
 export interface WalkActionPrompt {
   kind: WalkActionKind;
   label: string;
+}
+
+export interface WalkNetworkCallbacks {
+  onVehicleEnter?: (payload: {
+    vehicleIdx: number;
+    preferredSeat?: 0 | 1;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    hijack?: boolean;
+  }) => void;
+  onVehicleExit?: (vehicleIdx: number) => void;
+  onVehicleState?: (payload: {
+    vehicleIdx: number;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    steerTilt: number;
+    speed: number;
+  }) => void;
+  onCropHarvest?: (cropIdx: number) => void;
+  onSportBall?: (payload: {
+    sport: NetSportKind;
+    idx: number;
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    heldBy: string | null;
+  }) => void;
 }
 
 export interface WalkFrameInput {
@@ -39,6 +81,7 @@ export interface WalkFrameInput {
   sprint: boolean;
   jumpPressed: boolean;
   actionTrigger: number;
+  getRemotePlayerPose?: (id: string, outPos: THREE.Vector3) => number | null;
   setPlayerPos: (x: number, y: number, z: number) => void;
   setPlayerYaw: (yaw: number) => void;
   setPlayerVelY: (vy: number) => void;
@@ -46,12 +89,16 @@ export interface WalkFrameInput {
 
 export interface WalkInteractionOutput {
   drivingCar: boolean;
+  vehicleIdx: number | null;
+  vehicleSeat: 0 | 1 | null;
   drivingType: 'car' | 'motorcycle' | null;
   seated: boolean;
   kickProgress: number;
   jumpKickProgress: number;
   holdingBall: boolean;
   doubleJumpUnlocked: boolean;
+  goldenAura: boolean;
+  goldenAuraRemaining: number;
   prompt: WalkActionPrompt | null;
   banner: string | null;
 }
@@ -70,6 +117,7 @@ const GRAVITY_BASKET = 18.5;
 const GRAVITY_VOLLEY = 16.5;
 const CROP_INITIAL_GROW_SEC = 1.0;
 const CROP_REGROW_COOLDOWN_SEC = 300.0; // 5 minutes cooldown
+const GOLDEN_AURA_DURATION_SEC = 180.0; // 3 minutes shimmering golden aura per meal/vegetable
 
 function formatCountdown(seconds: number): string {
   const s = Math.max(0, Math.ceil(seconds));
@@ -78,17 +126,57 @@ function formatCountdown(seconds: number): string {
   return `${mins}:${rem.toString().padStart(2, '0')}`;
 }
 
+/**
+ * Computes exact world-space seat position and facing yaw for Seat 0 (Driver) or Seat 1 (Passenger/Pillion)
+ * across every car and motorcycle on campus.
+ */
+export function computeVehicleSeatWorldPose(
+  vehicleType: 'car' | 'motorcycle',
+  vehPos: THREE.Vector3,
+  vehYaw: number,
+  seatIdx: 0 | 1,
+  outPos: THREE.Vector3
+): number {
+  if (vehicleType === 'motorcycle') {
+    const fwdX = Math.sin(vehYaw);
+    const fwdZ = Math.cos(vehYaw);
+    const zOff = seatIdx === 0 ? 0.04 : -0.44;
+    const yOff = seatIdx === 0 ? 0.04 : 0.11;
+    outPos.set(vehPos.x + fwdX * zOff, vehPos.y + yOff, vehPos.z + fwdZ * zOff);
+    return vehYaw;
+  }
+
+  // Car (+X forward): right-hand driver at z = +0.36, left-hand passenger at z = -0.36
+  const cosY = Math.cos(vehYaw);
+  const sinY = Math.sin(vehYaw);
+  const lx = -0.18;
+  const ly = 0.28;
+  const lz = seatIdx === 0 ? 0.36 : -0.36;
+  outPos.set(
+    vehPos.x + lx * cosY + lz * sinY,
+    vehPos.y + ly,
+    vehPos.z - lx * sinY + lz * cosY
+  );
+  return Math.atan2(cosY, -sinY);
+}
+
 export class WalkInteractionManager {
   private handles: AnimatedSceneHandles;
   private world: CampusCollisionWorld;
   private ejectedNpc: EjectedNpcHandle | null;
+  private callbacks: WalkNetworkCallbacks | null = null;
+  private selfId: string | null = null;
 
   private seatedSeat: SeatSpot | null = null;
   private activeCarIdx: number | null = null;
+  private activeSeat: 0 | 1 | null = null;
   private carYaw = Math.PI / 2;
   private carSpeed = 0;
   private steerTilt = 0;
   private carPos = new THREE.Vector3();
+
+  // Remote multiplayer vehicle occupancy & smooth remote interpolation targets
+  private netVehicles = new Map<number, NetVehicleState>();
 
   // Flying jump-kick hijack state
   private hijackTargetIdx: number | null = null;
@@ -103,10 +191,11 @@ export class WalkInteractionManager {
   private npcSpinX = 0;
   private npcSpinZ = 0;
 
-  // Crops (8 beds, initial maturity 1s, regrowth cooldown 300s)
+  // Crops + Edible Food + Golden Aura Power
   private cropTimers: number[];
   private cropInitialStage: boolean[];
   private doubleJumpUnlocked = false;
+  private goldenAuraRemaining = 0;
 
   private footballPhys: BallPhysicsState = {
     active: false,
@@ -120,6 +209,7 @@ export class WalkInteractionManager {
   private footballStealCooldown = 0;
 
   private bballPhys: BallPhysicsState[];
+  private bballHeldBy: (string | null)[];
   private bballStealCooldown: number[];
   private vballPhys: BallPhysicsState[];
   private vballStealCooldown: number[];
@@ -134,6 +224,7 @@ export class WalkInteractionManager {
   private readonly _v1 = new THREE.Vector3();
   private readonly _v2 = new THREE.Vector3();
   private readonly _v3 = new THREE.Vector3();
+  private readonly _seatPos = new THREE.Vector3();
 
   constructor(
     handles: AnimatedSceneHandles,
@@ -155,6 +246,7 @@ export class WalkInteractionManager {
       pos: new THREE.Vector3(),
       vel: new THREE.Vector3(),
     }));
+    this.bballHeldBy = handles.interactiveBasketballs.map(() => null);
     this.bballStealCooldown = handles.interactiveBasketballs.map(() => 0);
 
     this.vballPhys = handles.interactiveVolleyballs.map(() => ({
@@ -172,8 +264,24 @@ export class WalkInteractionManager {
     this.world = world;
   }
 
+  public setNetworkCallbacks(callbacks: WalkNetworkCallbacks | null) {
+    this.callbacks = callbacks;
+  }
+
+  public setSelfId(id: string | null) {
+    this.selfId = id;
+  }
+
   public isDriving(): boolean {
     return this.activeCarIdx !== null;
+  }
+
+  public isDriverSeat(): boolean {
+    return this.activeCarIdx !== null && this.activeSeat === 0;
+  }
+
+  public getActiveVehicleInfo(): { idx: number | null; seat: 0 | 1 | null } {
+    return { idx: this.activeCarIdx, seat: this.activeSeat };
   }
 
   public isHijacking(): boolean {
@@ -184,85 +292,287 @@ export class WalkInteractionManager {
     return this.doubleJumpUnlocked;
   }
 
+  public isGoldenAuraActive(): boolean {
+    return this.goldenAuraRemaining > 0;
+  }
+
   public getCarTransform(
     outPos: THREE.Vector3
-  ): { yaw: number; speed: number; vehicleType: 'car' | 'motorcycle'; steerTilt: number } | null {
+  ): { yaw: number; speed: number; vehicleType: 'car' | 'motorcycle'; steerTilt: number; seat: 0 | 1 } | null {
     if (this.activeCarIdx === null) return null;
     const car = this.handles.driveableCars[this.activeCarIdx];
     if (!car) return null;
+    if (this.activeSeat === 1) {
+      const nv = this.netVehicles.get(this.activeCarIdx);
+      outPos.copy(car.mesh.position);
+      return {
+        yaw: car.mesh.rotation.y,
+        speed: nv?.speed ?? 0,
+        vehicleType: car.vehicleType,
+        steerTilt: nv?.steerTilt ?? 0,
+        seat: 1,
+      };
+    }
     outPos.copy(this.carPos);
     return {
       yaw: this.carYaw,
       speed: this.carSpeed,
       vehicleType: car.vehicleType,
       steerTilt: this.steerTilt,
+      seat: 0,
     };
   }
 
-  public reset() {
+  public applyRemoteCropsMap(cropsReadyAt: Record<number, number>) {
+    const now = Date.now();
+    for (const [k, readyAt] of Object.entries(cropsReadyAt)) {
+      const idx = Number(k);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= this.cropTimers.length) continue;
+      const remSec = Math.max(0, (readyAt - now) / 1000);
+      this.cropTimers[idx] = remSec;
+      this.cropInitialStage[idx] = false;
+    }
+    this.updateCropVisuals(0);
+  }
+
+  public applyRemoteCropUpdate(cropIdx: number, readyAt: number, harvestedByName?: string) {
+    if (cropIdx < 0 || cropIdx >= this.cropTimers.length) return;
+    const remSec = Math.max(0, (readyAt - Date.now()) / 1000);
+    this.cropTimers[cropIdx] = remSec;
+    this.cropInitialStage[cropIdx] = false;
+    this.updateCropVisuals(0);
+    if (harvestedByName) {
+      this.showBanner(`🥬 ${harvestedByName} เก็บกินผักแปลงที่ ${cropIdx + 1} แล้ว!`, 2.2);
+    }
+  }
+
+  private markVehicleNpcHijacked(idx: number) {
+    const car = this.handles.driveableCars[idx];
+    if (!car) return;
+    car.isNpcControlled = false;
+    if (car.npcDriverVisual) {
+      car.npcDriverVisual.visible = false;
+    }
+    if (car.npcScript) {
+      if (car.npcScript.kind === 'road-car' && this.handles.cars[car.npcScript.index]) {
+        this.handles.cars[car.npcScript.index].hijacked = true;
+      } else if (
+        car.npcScript.kind === 'parking-car' &&
+        this.handles.parkingCars[car.npcScript.index]
+      ) {
+        this.handles.parkingCars[car.npcScript.index].hijacked = true;
+      } else if (
+        car.npcScript.kind === 'moto-mover' &&
+        this.handles.motorcycleMovers[car.npcScript.index]
+      ) {
+        this.handles.motorcycleMovers[car.npcScript.index].hijacked = true;
+      }
+    }
+  }
+
+  private launchEjectedNpcFromVehicle(idx: number, approachX?: number, approachZ?: number) {
+    const car = this.handles.driveableCars[idx];
+    if (!car || !this.ejectedNpc) return;
+    const isMoto = car.vehicleType === 'motorcycle';
+    const yaw = car.mesh.rotation.y;
+    const fwdX = isMoto ? Math.sin(yaw) : Math.cos(yaw);
+    const fwdZ = isMoto ? Math.cos(yaw) : -Math.sin(yaw);
+    const sideX = -fwdZ;
+    const sideZ = fwdX;
+    let ejectSign = 1;
+    if (approachX !== undefined && approachZ !== undefined) {
+      const toPlayerDot =
+        (approachX - car.mesh.position.x) * sideX +
+        (approachZ - car.mesh.position.z) * sideZ;
+      ejectSign = toPlayerDot >= 0 ? -1 : 1;
+    }
+
+    this.npcPos.set(
+      car.mesh.position.x + sideX * ejectSign * 0.7,
+      car.mesh.position.y + 0.95,
+      car.mesh.position.z + sideZ * ejectSign * 0.7
+    );
+    this.npcVel.set(
+      sideX * ejectSign * 9.8 + fwdX * 2.4,
+      9.4,
+      sideZ * ejectSign * 9.8 + fwdZ * 2.4
+    );
+    this.npcSpinX = 11.5 * ejectSign;
+    this.npcSpinZ = 9.0;
+    this.npcFlyingTimer = 3.8;
+    this.ejectedNpc.group.position.copy(this.npcPos);
+    this.ejectedNpc.group.rotation.set(0, yaw, 0);
+    this.ejectedNpc.group.visible = true;
+  }
+
+  public applyRemoteVehicleState(v: NetVehicleState, hijackedBy?: string) {
+    this.netVehicles.set(v.idx, v);
+    const car = this.handles.driveableCars[v.idx];
+    if (!car) return;
+
+    if (v.hijacked && car.isNpcControlled) {
+      this.markVehicleNpcHijacked(v.idx);
+      if (hijackedBy && hijackedBy !== this.selfId) {
+        this.launchEjectedNpcFromVehicle(v.idx);
+      }
+    }
+
+    // Confirm or sync our own seat assignment from server truth
+    if (this.selfId && this.activeCarIdx === v.idx) {
+      if (v.driverId === this.selfId && this.activeSeat !== 0) {
+        this.activeSeat = 0;
+        this.carPos.copy(car.mesh.position);
+        this.carYaw = car.mesh.rotation.y;
+      } else if (v.passengerId === this.selfId && this.activeSeat !== 1) {
+        this.activeSeat = 1;
+      } else if (v.driverId !== this.selfId && v.passengerId !== this.selfId && !this.isHijacking()) {
+        // Server vacated us
+        this.activeCarIdx = null;
+        this.activeSeat = null;
+      }
+    }
+
+    // Notify local driver when a friend hops onto passenger seat!
+    if (
+      this.selfId &&
+      this.activeCarIdx === v.idx &&
+      this.activeSeat === 0 &&
+      v.passengerId &&
+      v.passengerId !== this.selfId
+    ) {
+      this.showBanner(
+        car.vehicleType === 'motorcycle'
+          ? '🏍️ เพื่อนขึ้นซ้อนท้ายแล้ว! ออกรถได้เลย (2/2)'
+          : '🚗 เพื่อนขึ้นนั่งรถด้วยกันแล้ว! ขับไปด้วยกันเลย (2/2)',
+        2.6
+      );
+    }
+
+    // Update vehicle transform directly when local client is NOT driving Seat 0
+    const localDrivingThis = this.activeCarIdx === v.idx && this.activeSeat === 0;
+    if (!localDrivingThis && (!car.isNpcControlled || v.hijacked)) {
+      // Snap immediately if far (> 8m) or just starting; otherwise step smoothly in updateRemoteVehicles
+      const dSq =
+        (car.mesh.position.x - v.x) ** 2 +
+        (car.mesh.position.z - v.z) ** 2;
+      if (dSq > 64) {
+        car.mesh.position.set(v.x, v.y, v.z);
+        car.mesh.rotation.y = v.yaw;
+        car.mesh.rotation.z = car.vehicleType === 'motorcycle' ? v.steerTilt : 0;
+      }
+    }
+  }
+
+  public applyRemoteVehicleDenied(vehicleIdx: number, reason: string) {
+    if (this.activeCarIdx === vehicleIdx) {
+      this.activeCarIdx = null;
+      this.activeSeat = null;
+    }
+    this.showBanner(reason, 2.4);
+  }
+
+  public applyRemoteBallState(ball: NetBallState, actorId: string) {
+    if (actorId === this.selfId) return;
+
+    if (ball.sport === 'football' && this.handles.interactiveFootball) {
+      const fb = this.handles.interactiveFootball;
+      fb.ball.manualControl = true;
+      this.footballPhys.active = true;
+      this.footballPhys.idleTimer = 0;
+      this.footballPhys.pos.set(ball.x, ball.y, ball.z);
+      this.footballPhys.vel.set(ball.vx, ball.vy, ball.vz);
+      this.setBallWorldPos(fb.ball.mesh, this.footballPhys.pos);
+      return;
+    }
+
+    if (ball.sport === 'basketball' && this.handles.interactiveBasketballs[ball.idx]) {
+      const meta = this.handles.interactiveBasketballs[ball.idx];
+      const phys = this.bballPhys[ball.idx];
+      meta.ball.manualControl = true;
+      phys.active = true;
+      phys.idleTimer = 0;
+      phys.held = Boolean(ball.heldBy);
+      this.bballHeldBy[ball.idx] = ball.heldBy;
+      phys.pos.set(ball.x, ball.y, ball.z);
+      phys.vel.set(ball.vx, ball.vy, ball.vz);
+      if (this.heldBasketballIdx === ball.idx && ball.heldBy !== this.selfId) {
+        this.heldBasketballIdx = null;
+      }
+      this.setBallWorldPos(meta.ball.mesh, phys.pos);
+      return;
+    }
+
+    if (ball.sport === 'volleyball' && this.handles.interactiveVolleyballs[ball.idx]) {
+      const meta = this.handles.interactiveVolleyballs[ball.idx];
+      const phys = this.vballPhys[ball.idx];
+      meta.ball.manualControl = true;
+      phys.active = true;
+      phys.idleTimer = 0;
+      phys.pos.set(ball.x, ball.y, ball.z);
+      phys.vel.set(ball.vx, ball.vy, ball.vz);
+      this.setBallWorldPos(meta.ball.mesh, phys.pos);
+    }
+  }
+
+  public clearNetworkState() {
+    this.netVehicles.clear();
+  }
+
+  public exitLocalOnlyForWalkExit() {
+    if (this.activeCarIdx !== null) {
+      const prevIdx = this.activeCarIdx;
+      this.activeCarIdx = null;
+      this.activeSeat = null;
+      this.carSpeed = 0;
+      this.steerTilt = 0;
+      this.callbacks?.onVehicleExit?.(prevIdx);
+    }
     this.seatedSeat = null;
-    this.activeCarIdx = null;
-    this.carSpeed = 0;
-    this.steerTilt = 0;
     this.hijackTargetIdx = null;
     this.hijackTimer = 0;
+    this.heldBasketballIdx = null;
+    this.kickAnimTimer = 0;
+    this.bannerText = null;
+    this.bannerTimer = 0;
+    // Keep world vehicles/crops intact for connected peers; only clear personal buffs/ride
+    this.doubleJumpUnlocked = false;
+    this.goldenAuraRemaining = 0;
+  }
+
+  public reset() {
+    this.exitLocalOnlyForWalkExit();
     this.npcFlyingTimer = 0;
     if (this.ejectedNpc) {
       this.ejectedNpc.group.visible = false;
       this.ejectedNpc.group.rotation.set(0, 0, 0);
     }
 
-    this.heldBasketballIdx = null;
-    this.kickAnimTimer = 0;
-    this.bannerText = null;
-    this.bannerTimer = 0;
     this.footballGoalReset = 0;
     this.footballStealCooldown = 0;
-    this.doubleJumpUnlocked = false;
 
-    for (let i = 0; i < this.cropTimers.length; i++) {
-      this.cropTimers[i] = CROP_INITIAL_GROW_SEC;
-      this.cropInitialStage[i] = true;
-    }
-    this.updateCropVisuals(0);
-
-    for (const mc of this.handles.cars) mc.hijacked = false;
-    for (const pc of this.handles.parkingCars) pc.hijacked = false;
-    for (const mm of this.handles.motorcycleMovers) mm.hijacked = false;
-
-    for (const car of this.handles.driveableCars) {
-      car.mesh.position.copy(car.homePos);
-      car.mesh.rotation.set(0, car.homeYaw, 0);
-      if (car.npcScript) {
-        car.isNpcControlled = true;
+    // Only reset local non-networked world actors if no other vehicles are occupied
+    if (this.netVehicles.size === 0) {
+      for (let i = 0; i < this.cropTimers.length; i++) {
+        this.cropTimers[i] = CROP_INITIAL_GROW_SEC;
+        this.cropInitialStage[i] = true;
       }
-      if (car.npcDriverVisual) {
-        car.npcDriverVisual.visible = true;
+      this.updateCropVisuals(0);
+
+      for (const mc of this.handles.cars) mc.hijacked = false;
+      for (const pc of this.handles.parkingCars) pc.hijacked = false;
+      for (const mm of this.handles.motorcycleMovers) mm.hijacked = false;
+
+      for (const car of this.handles.driveableCars) {
+        car.mesh.position.copy(car.homePos);
+        car.mesh.rotation.set(0, car.homeYaw, 0);
+        if (car.npcScript) {
+          car.isNpcControlled = true;
+        }
+        if (car.npcDriverVisual) {
+          car.npcDriverVisual.visible = true;
+        }
       }
     }
-
-    if (this.handles.interactiveFootball) {
-      const fb = this.handles.interactiveFootball;
-      fb.ball.manualControl = false;
-      fb.ball.mesh.position.copy(fb.homeLocalPos);
-      this.footballPhys.active = false;
-      this.footballPhys.vel.set(0, 0, 0);
-    }
-    this.handles.interactiveBasketballs.forEach((meta, i) => {
-      meta.ball.manualControl = false;
-      meta.ball.mesh.position.copy(meta.homeLocalPos);
-      this.bballPhys[i].active = false;
-      this.bballPhys[i].held = false;
-      this.bballPhys[i].vel.set(0, 0, 0);
-      this.bballStealCooldown[i] = 0;
-    });
-    this.handles.interactiveVolleyballs.forEach((meta, i) => {
-      meta.ball.manualControl = false;
-      meta.ball.mesh.position.copy(meta.homeLocalPos);
-      this.vballPhys[i].active = false;
-      this.vballPhys[i].vel.set(0, 0, 0);
-      this.vballStealCooldown[i] = 0;
-    });
   }
 
   private showBanner(text: string, duration = 2.6) {
@@ -303,17 +613,14 @@ export class WalkInteractionManager {
         plot.stumpGroup.visible = false;
         plot.sproutGroup.visible = false;
       } else if (this.cropInitialStage[i]) {
-        // Initial 1-second sprout-to-mature bloom
         plot.matureGroup.visible = false;
         plot.stumpGroup.visible = false;
         plot.sproutGroup.visible = true;
         const s = 0.55 + (1 - rem / CROP_INITIAL_GROW_SEC) * 0.45;
         plot.sproutGroup.scale.set(1, s, 1);
       } else {
-        // Harvested state: show ONLY cut vegetable roots/stumps in the soil
         plot.matureGroup.visible = false;
         plot.stumpGroup.visible = true;
-        // Tiny regrowth shoot appears only in the final 25s of the 5-minute cooldown
         if (rem <= 25) {
           plot.sproutGroup.visible = true;
           const growth = 0.35 + (1 - rem / 25) * 0.65;
@@ -321,6 +628,30 @@ export class WalkInteractionManager {
         } else {
           plot.sproutGroup.visible = false;
         }
+      }
+    }
+  }
+
+  private updateRemoteVehicles(dt: number) {
+    for (const [idx, nv] of this.netVehicles.entries()) {
+      const localDrivingThis = this.activeCarIdx === idx && this.activeSeat === 0;
+      if (localDrivingThis) continue;
+      const car = this.handles.driveableCars[idx];
+      if (!car) continue;
+      if (car.isNpcControlled && !nv.hijacked) continue;
+
+      const dampFactor = 1 - Math.exp(-14 * dt);
+      car.mesh.position.x = THREE.MathUtils.lerp(car.mesh.position.x, nv.x, dampFactor);
+      car.mesh.position.y = THREE.MathUtils.lerp(car.mesh.position.y, nv.y, dampFactor);
+      car.mesh.position.z = THREE.MathUtils.lerp(car.mesh.position.z, nv.z, dampFactor);
+
+      const yawDiff = Math.atan2(
+        Math.sin(nv.yaw - car.mesh.rotation.y),
+        Math.cos(nv.yaw - car.mesh.rotation.y)
+      );
+      car.mesh.rotation.y += yawDiff * dampFactor;
+      if (car.vehicleType === 'motorcycle') {
+        car.mesh.rotation.z = THREE.MathUtils.damp(car.mesh.rotation.z, nv.steerTilt, 12, dt);
       }
     }
   }
@@ -367,6 +698,16 @@ export class WalkInteractionManager {
     }
   }
 
+  /**
+   * Advances shared campus simulation (crops, remote vehicles, ejected NPC, sports balls)
+   * even while the local user is in overview camera mode so multiplayer worlds stay synchronized.
+   */
+  public tickPassive(dt: number) {
+    this.updateCropVisuals(dt);
+    this.updateRemoteVehicles(dt);
+    this.updateEjectedNpc(dt);
+  }
+
   public update(dt: number, input: WalkFrameInput): WalkInteractionOutput {
     if (this.bannerTimer > 0) {
       this.bannerTimer = Math.max(0, this.bannerTimer - dt);
@@ -375,15 +716,19 @@ export class WalkInteractionManager {
     if (this.kickAnimTimer > 0) {
       this.kickAnimTimer = Math.max(0, this.kickAnimTimer - dt);
     }
+    if (this.goldenAuraRemaining > 0) {
+      this.goldenAuraRemaining = Math.max(0, this.goldenAuraRemaining - dt);
+    }
 
     const actionPressed = input.actionTrigger !== this.lastActionTrigger;
     this.lastActionTrigger = input.actionTrigger;
 
-    // 1. Update crop growth timers, flying ejected NPC & sports ball physics + NPC interception AI
+    // 1. Update crop growth timers, remote vehicles, ejected NPC & sports ball physics + AI
     this.updateCropVisuals(dt);
+    this.updateRemoteVehicles(dt);
     this.updateEjectedNpc(dt);
     this.updateFootballPhysics(dt, input.playerPos, input.playerYaw);
-    this.updateBasketballPhysics(dt, input.playerPos, input.playerYaw);
+    this.updateBasketballPhysics(dt, input.playerPos, input.playerYaw, input.getRemotePlayerPose);
     this.updateVolleyballPhysics(dt, input.playerPos);
     this.updateSportStealAI(dt);
 
@@ -406,40 +751,115 @@ export class WalkInteractionManager {
       }
 
       if (this.hijackTimer === 0 && targetCar) {
-        this.activeCarIdx = this.hijackTargetIdx;
+        const vIdx = this.hijackTargetIdx;
+        this.activeCarIdx = vIdx;
+        this.activeSeat = 0;
         this.hijackTargetIdx = null;
         this.carPos.copy(targetCar.mesh.position);
         this.carYaw = targetCar.mesh.rotation.y;
         this.carSpeed = 4.5;
         this.steerTilt = 0;
+        this.callbacks?.onVehicleEnter?.({
+          vehicleIdx: vIdx,
+          preferredSeat: 0,
+          x: this.carPos.x,
+          y: this.carPos.y,
+          z: this.carPos.z,
+          yaw: this.carYaw,
+          hijack: true,
+        });
         this.showBanner(`🥋 กระโดดถีบแย่ง${targetCar.label}สำเร็จ! (WASD/Shift/E)`, 2.8);
       } else {
         return {
           drivingCar: false,
+          vehicleIdx: null,
+          vehicleSeat: null,
           drivingType: null,
           seated: false,
           kickProgress: 0,
           jumpKickProgress: u,
           holdingBall: false,
           doubleJumpUnlocked: this.doubleJumpUnlocked,
+          goldenAura: this.goldenAuraRemaining > 0,
+          goldenAuraRemaining: this.goldenAuraRemaining,
           prompt: null,
           banner: this.bannerText,
         };
       }
     }
 
-    // 3. Active driving mode (Cars & Motorcycles)
+    // 3A. Riding in Passenger Seat (Seat 1 — ขึ้นนั่งด้วยกัน / ซ้อนท้าย)
+    if (this.activeCarIdx !== null && this.activeSeat === 1) {
+      const car = this.handles.driveableCars[this.activeCarIdx];
+      if (!car) {
+        this.activeCarIdx = null;
+        this.activeSeat = null;
+      } else {
+        const isMoto = car.vehicleType === 'motorcycle';
+        const seatYaw = computeVehicleSeatWorldPose(
+          car.vehicleType,
+          car.mesh.position,
+          car.mesh.rotation.y,
+          1,
+          this._seatPos
+        );
+        input.setPlayerPos(this._seatPos.x, this._seatPos.y, this._seatPos.z);
+        input.setPlayerYaw(seatYaw);
+        input.setPlayerVelY(0);
+
+        if (actionPressed) {
+          const prevIdx = this.activeCarIdx;
+          const rightX = -Math.cos(seatYaw);
+          const rightZ = Math.sin(seatYaw);
+          const exitOffset = isMoto ? 1.15 : 2.05;
+          this._v1.set(
+            car.mesh.position.x + rightX * exitOffset,
+            0.2,
+            car.mesh.position.z + rightZ * exitOffset
+          );
+          resolvePlayerCollisions(this._v1, car.mesh.position.x, car.mesh.position.z, 0.42, this.world);
+          const floorY = getSupportHeightAt(this._v1.x, this._v1.z, 0.6, this.world);
+          input.setPlayerPos(this._v1.x, floorY, this._v1.z);
+          input.setPlayerVelY(0);
+          this.activeCarIdx = null;
+          this.activeSeat = null;
+          this.callbacks?.onVehicleExit?.(prevIdx);
+          this.showBanner(isMoto ? 'ลงจากซ้อนท้ายมอเตอร์ไซค์แล้ว' : 'ลงจากรถแล้ว', 1.6);
+        }
+
+        return {
+          drivingCar: this.activeCarIdx !== null,
+          vehicleIdx: this.activeCarIdx,
+          vehicleSeat: this.activeSeat,
+          drivingType: this.activeCarIdx !== null ? car.vehicleType : null,
+          seated: this.activeCarIdx !== null && !isMoto,
+          kickProgress: 0,
+          jumpKickProgress: 0,
+          holdingBall: false,
+          doubleJumpUnlocked: this.doubleJumpUnlocked,
+          goldenAura: this.goldenAuraRemaining > 0,
+          goldenAuraRemaining: this.goldenAuraRemaining,
+          prompt: {
+            kind: 'exit-car',
+            label: isMoto ? 'ลงจากซ้อนท้าย (E)' : 'ลงจากรถ (E)',
+          },
+          banner: this.bannerText,
+        };
+      }
+    }
+
+    // 3B. Active Driving Mode (Seat 0 — Driver for Cars & Motorcycles)
     if (this.activeCarIdx !== null) {
       const car = this.handles.driveableCars[this.activeCarIdx];
       if (!car) {
         this.activeCarIdx = null;
+        this.activeSeat = null;
       } else {
         const isMoto = car.vehicleType === 'motorcycle';
         const maxFwd = isMoto ? (input.sprint ? 31.0 : 21.0) : input.sprint ? 27.0 : 18.0;
         const maxRev = isMoto ? -6.5 : -8.5;
 
         if (input.jumpPressed) {
-          // Handbrake
           const decel = (isMoto ? 38.0 : 34.0) * dt;
           if (Math.abs(this.carSpeed) <= decel) this.carSpeed = 0;
           else this.carSpeed -= Math.sign(this.carSpeed) * decel;
@@ -475,7 +895,6 @@ export class WalkInteractionManager {
         }
         this.steerTilt = THREE.MathUtils.damp(this.steerTilt, targetTilt, 10, dt);
 
-        // Forward vector depends on mesh orientation (+X for cars, +Z for motorcycles)
         const fwdX = isMoto ? Math.sin(this.carYaw) : Math.cos(this.carYaw);
         const fwdZ = isMoto ? Math.cos(this.carYaw) : -Math.sin(this.carYaw);
 
@@ -499,14 +918,31 @@ export class WalkInteractionManager {
           car.mesh.rotation.z = this.steerTilt;
         }
 
-        const faceYaw = Math.atan2(fwdX, fwdZ);
-        input.setPlayerPos(this.carPos.x, this.carPos.y + (isMoto ? 0.04 : 0), this.carPos.z);
-        input.setPlayerYaw(faceYaw);
+        this.callbacks?.onVehicleState?.({
+          vehicleIdx: this.activeCarIdx,
+          x: this.carPos.x,
+          y: this.carPos.y,
+          z: this.carPos.z,
+          yaw: this.carYaw,
+          steerTilt: this.steerTilt,
+          speed: this.carSpeed,
+        });
+
+        const seatYaw = computeVehicleSeatWorldPose(
+          car.vehicleType,
+          this.carPos,
+          this.carYaw,
+          0,
+          this._seatPos
+        );
+        input.setPlayerPos(this._seatPos.x, this._seatPos.y, this._seatPos.z);
+        input.setPlayerYaw(seatYaw);
         input.setPlayerVelY(0);
 
         if (actionPressed) {
-          const leftX = Math.cos(faceYaw);
-          const leftZ = -Math.sin(faceYaw);
+          const prevIdx = this.activeCarIdx;
+          const leftX = Math.cos(seatYaw);
+          const leftZ = -Math.sin(seatYaw);
           const exitOffset = isMoto ? 1.15 : 2.05;
           this._v1.set(this.carPos.x + leftX * exitOffset, 0.2, this.carPos.z + leftZ * exitOffset);
           resolvePlayerCollisions(this._v1, this.carPos.x, this.carPos.z, 0.42, this.world);
@@ -515,19 +951,25 @@ export class WalkInteractionManager {
           input.setPlayerVelY(0);
           car.mesh.rotation.z = 0;
           this.activeCarIdx = null;
+          this.activeSeat = null;
           this.carSpeed = 0;
           this.steerTilt = 0;
+          this.callbacks?.onVehicleExit?.(prevIdx);
           this.showBanner(isMoto ? 'ลงจากรถจักรยานยนต์เรียบร้อย' : 'ลงจากรถเรียบร้อย', 1.6);
         }
 
         return {
           drivingCar: this.activeCarIdx !== null,
+          vehicleIdx: this.activeCarIdx,
+          vehicleSeat: this.activeSeat,
           drivingType: this.activeCarIdx !== null ? car.vehicleType : null,
-          seated: false,
+          seated: this.activeCarIdx !== null && !isMoto,
           kickProgress: 0,
           jumpKickProgress: 0,
           holdingBall: false,
           doubleJumpUnlocked: this.doubleJumpUnlocked,
+          goldenAura: this.goldenAuraRemaining > 0,
+          goldenAuraRemaining: this.goldenAuraRemaining,
           prompt: {
             kind: 'exit-car',
             label: isMoto ? 'ลงจากรถจักรยานยนต์ (E)' : 'ลงจากรถ (E)',
@@ -573,12 +1015,16 @@ export class WalkInteractionManager {
         this.seatedSeat = null;
         return {
           drivingCar: false,
+          vehicleIdx: null,
+          vehicleSeat: null,
           drivingType: null,
           seated: false,
           kickProgress: 0,
           jumpKickProgress: 0,
           holdingBall: this.heldBasketballIdx !== null,
           doubleJumpUnlocked: this.doubleJumpUnlocked,
+          goldenAura: this.goldenAuraRemaining > 0,
+          goldenAuraRemaining: this.goldenAuraRemaining,
           prompt: null,
           banner: this.bannerText,
         };
@@ -586,12 +1032,16 @@ export class WalkInteractionManager {
 
       return {
         drivingCar: false,
+        vehicleIdx: null,
+        vehicleSeat: null,
         drivingType: null,
         seated: true,
         kickProgress: 0,
         jumpKickProgress: 0,
         holdingBall: this.heldBasketballIdx !== null,
         doubleJumpUnlocked: this.doubleJumpUnlocked,
+        goldenAura: this.goldenAuraRemaining > 0,
+        goldenAuraRemaining: this.goldenAuraRemaining,
         prompt: { kind: 'stand', label: 'ลุกขึ้น (E / เดิน / กระโดด)' },
         banner: this.bannerText,
       };
@@ -606,15 +1056,19 @@ export class WalkInteractionManager {
 
     return {
       drivingCar: this.activeCarIdx !== null,
+      vehicleIdx: this.activeCarIdx,
+      vehicleSeat: this.activeSeat,
       drivingType:
         this.activeCarIdx !== null
           ? (this.handles.driveableCars[this.activeCarIdx]?.vehicleType ?? null)
           : null,
-      seated: this.seatedSeat !== null,
+      seated: this.seatedSeat !== null || (this.activeCarIdx !== null && this.handles.driveableCars[this.activeCarIdx]?.vehicleType === 'car'),
       kickProgress: this.kickAnimTimer / 0.36,
       jumpKickProgress: 0,
       holdingBall: this.heldBasketballIdx !== null,
       doubleJumpUnlocked: this.doubleJumpUnlocked,
+      goldenAura: this.goldenAuraRemaining > 0,
+      goldenAuraRemaining: this.goldenAuraRemaining,
       prompt: this.seatedSeat
         ? { kind: 'stand', label: 'ลุกขึ้น (E / เดิน / กระโดด)' }
         : this.findNearestPrompt(input.playerPos),
@@ -627,7 +1081,7 @@ export class WalkInteractionManager {
     let bestDist = Infinity;
     for (let i = 0; i < this.handles.driveableCars.length; i++) {
       const car = this.handles.driveableCars[i];
-      const maxRange = car.isNpcControlled ? 4.8 : 3.4;
+      const maxRange = car.isNpcControlled ? 4.8 : 3.6;
       const d = Math.hypot(playerPos.x - car.mesh.position.x, playerPos.z - car.mesh.position.z);
       if (d < maxRange && d < bestDist) {
         bestDist = d;
@@ -652,38 +1106,69 @@ export class WalkInteractionManager {
     return bestIdx;
   }
 
+  private findClosestFoodIndex(playerPos: THREE.Vector3): number {
+    let bestIdx = -1;
+    let bestDist = 3.2;
+    for (let i = 0; i < this.handles.edibleFoods.length; i++) {
+      const food = this.handles.edibleFoods[i];
+      if (Math.abs(playerPos.y - food.worldPos.y) > 1.8) continue;
+      const d = Math.hypot(playerPos.x - food.worldPos.x, playerPos.z - food.worldPos.z);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
   private findNearestPrompt(playerPos: THREE.Vector3): WalkActionPrompt | null {
     // 1) Holding a basketball -> always allow shooting
     if (this.heldBasketballIdx !== null) {
       return { kind: 'shoot', label: 'ชู้ตลูกบาส (E)' };
     }
 
-    // 2) Nearby driveable or hijackable vehicle (cars & motorcycles)
+    // 2) Nearby driveable, co-rideable (2-player), or hijackable vehicle
     if (playerPos.y < 2.2) {
       const { idx } = this.findClosestVehicleIndex(playerPos);
       if (idx >= 0) {
         const car = this.handles.driveableCars[idx];
+        const nv = this.netVehicles.get(idx);
+        const isMoto = car.vehicleType === 'motorcycle';
+
         if (car.isNpcControlled) {
           return {
             kind: 'hijack-vehicle',
-            label:
-              car.vehicleType === 'motorcycle'
-                ? 'กระโดดถีบแย่งมอเตอร์ไซค์ (E)'
-                : 'กระโดดถีบแย่งรถยนต์ (E)',
+            label: isMoto ? 'กระโดดถีบแย่งมอเตอร์ไซค์ (E)' : 'กระโดดถีบแย่งรถยนต์ (E)',
           };
         }
-        return car.vehicleType === 'motorcycle'
+
+        if (nv?.driverId && nv.driverId !== this.selfId) {
+          if (!nv.passengerId) {
+            return {
+              kind: 'enter-passenger',
+              label: isMoto
+                ? 'ขึ้นซ้อนท้ายมอเตอร์ไซค์ (2/2) (E)'
+                : 'ขึ้นนั่งรถด้วยกัน (2/2) (E)',
+            };
+          }
+          return {
+            kind: 'vehicle-full',
+            label: 'รถคันนี้มีผู้เล่นครบ 2 คนแล้ว',
+          };
+        }
+
+        return isMoto
           ? { kind: 'enter-moto', label: 'ขี่รถจักรยานยนต์ (E)' }
           : { kind: 'enter-car', label: 'ขึ้นรถยนต์ (E)' };
       }
     }
 
-    // 3) Harvestable vegetable crop plot in agriculture garden
+    // 3) Harvestable & edible vegetable crop plot in agriculture garden
     const cropIdx = this.findClosestCropIndex(playerPos);
     if (cropIdx >= 0) {
       const rem = this.cropTimers[cropIdx];
       if (rem <= 0) {
-        return { kind: 'harvest-crop', label: 'เก็บผลผลิตผัก (E)' };
+        return { kind: 'harvest-crop', label: 'เก็บและกินผักเกษตร (E)' };
       }
       return {
         kind: 'regrow-wait',
@@ -691,7 +1176,14 @@ export class WalkInteractionManager {
       };
     }
 
-    // 4) Nearby football
+    // 4) Nearby edible campus food/drink/snack (Canteen, Cafe, Vending, Shops)
+    const foodIdx = this.findClosestFoodIndex(playerPos);
+    if (foodIdx >= 0) {
+      const food = this.handles.edibleFoods[foodIdx];
+      return { kind: 'eat-food', label: `กิน${food.label} (E)` };
+    }
+
+    // 5) Nearby football
     const fb = this.handles.interactiveFootball;
     if (fb) {
       this.getBallWorldPos(fb.ball.mesh, this._v1);
@@ -701,7 +1193,7 @@ export class WalkInteractionManager {
       }
     }
 
-    // 5) Nearby basketball
+    // 6) Nearby basketball
     for (const meta of this.handles.interactiveBasketballs) {
       this.getBallWorldPos(meta.ball.mesh, this._v1);
       const d = Math.hypot(playerPos.x - this._v1.x, playerPos.z - this._v1.z);
@@ -710,7 +1202,7 @@ export class WalkInteractionManager {
       }
     }
 
-    // 6) Nearby volleyball
+    // 7) Nearby volleyball
     for (const meta of this.handles.interactiveVolleyballs) {
       this.getBallWorldPos(meta.ball.mesh, this._v1);
       const d = Math.hypot(playerPos.x - this._v1.x, playerPos.z - this._v1.z);
@@ -719,7 +1211,7 @@ export class WalkInteractionManager {
       }
     }
 
-    // 7) Nearby seat
+    // 8) Nearby seat
     const seat = this.findNearestSeat(playerPos);
     if (seat) {
       return { kind: 'sit', label: `นั่ง${seat.label} (E)` };
@@ -747,57 +1239,8 @@ export class WalkInteractionManager {
     const car = this.handles.driveableCars[idx];
     if (!car) return;
 
-    car.isNpcControlled = false;
-    if (car.npcDriverVisual) {
-      car.npcDriverVisual.visible = false;
-    }
-    if (car.npcScript) {
-      if (car.npcScript.kind === 'road-car' && this.handles.cars[car.npcScript.index]) {
-        this.handles.cars[car.npcScript.index].hijacked = true;
-      } else if (
-        car.npcScript.kind === 'parking-car' &&
-        this.handles.parkingCars[car.npcScript.index]
-      ) {
-        this.handles.parkingCars[car.npcScript.index].hijacked = true;
-      } else if (
-        car.npcScript.kind === 'moto-mover' &&
-        this.handles.motorcycleMovers[car.npcScript.index]
-      ) {
-        this.handles.motorcycleMovers[car.npcScript.index].hijacked = true;
-      }
-    }
-
-    // Launch tumbling NPC driver laterally away from the vehicle!
-    if (this.ejectedNpc) {
-      const isMoto = car.vehicleType === 'motorcycle';
-      const yaw = car.mesh.rotation.y;
-      const fwdX = isMoto ? Math.sin(yaw) : Math.cos(yaw);
-      const fwdZ = isMoto ? Math.cos(yaw) : -Math.sin(yaw);
-      const sideX = -fwdZ;
-      const sideZ = fwdX;
-      // Push opposite to whichever side player approached from
-      const toPlayerDot =
-        (input.playerPos.x - car.mesh.position.x) * sideX +
-        (input.playerPos.z - car.mesh.position.z) * sideZ;
-      const ejectSign = toPlayerDot >= 0 ? -1 : 1;
-
-      this.npcPos.set(
-        car.mesh.position.x + sideX * ejectSign * 0.7,
-        car.mesh.position.y + 0.95,
-        car.mesh.position.z + sideZ * ejectSign * 0.7
-      );
-      this.npcVel.set(
-        sideX * ejectSign * 9.8 + fwdX * 2.4,
-        9.4,
-        sideZ * ejectSign * 9.8 + fwdZ * 2.4
-      );
-      this.npcSpinX = 11.5 * ejectSign;
-      this.npcSpinZ = 9.0;
-      this.npcFlyingTimer = 3.8;
-      this.ejectedNpc.group.position.copy(this.npcPos);
-      this.ejectedNpc.group.rotation.set(0, yaw, 0);
-      this.ejectedNpc.group.visible = true;
-    }
+    this.markVehicleNpcHijacked(idx);
+    this.launchEjectedNpcFromVehicle(idx, input.playerPos.x, input.playerPos.z);
 
     this.hijackTargetIdx = idx;
     this.hijackTimer = this.hijackDuration;
@@ -819,20 +1262,58 @@ export class WalkInteractionManager {
       return;
     }
 
+    if (prompt.kind === 'enter-passenger') {
+      const { idx } = this.findClosestVehicleIndex(input.playerPos);
+      if (idx >= 0) {
+        const car = this.handles.driveableCars[idx];
+        const nv = this.netVehicles.get(idx);
+        if (nv && nv.passengerId && nv.passengerId !== this.selfId) {
+          this.showBanner('รถคันนี้มีผู้เล่นครบ 2 คนแล้ว', 2.0);
+          return;
+        }
+        this.activeCarIdx = idx;
+        this.activeSeat = 1;
+        this.callbacks?.onVehicleEnter?.({
+          vehicleIdx: idx,
+          preferredSeat: 1,
+          x: car.mesh.position.x,
+          y: car.mesh.position.y,
+          z: car.mesh.position.z,
+          yaw: car.mesh.rotation.y,
+        });
+        this.showBanner(
+          car.vehicleType === 'motorcycle'
+            ? `🏍️ ขึ้นซ้อนท้าย${car.label}กับเพื่อนแล้ว! (2/2)`
+            : `🚗 ขึ้นนั่ง${car.label}กับเพื่อนแล้ว! (2/2)`,
+          2.8
+        );
+      }
+      return;
+    }
+
     if (prompt.kind === 'enter-car' || prompt.kind === 'enter-moto') {
       const { idx } = this.findClosestVehicleIndex(input.playerPos);
       if (idx >= 0) {
         const car = this.handles.driveableCars[idx];
         this.activeCarIdx = idx;
+        this.activeSeat = 0;
         this.carPos.copy(car.mesh.position);
         this.carYaw = car.mesh.rotation.y;
         this.carSpeed = 0;
         this.steerTilt = 0;
+        this.callbacks?.onVehicleEnter?.({
+          vehicleIdx: idx,
+          preferredSeat: 0,
+          x: this.carPos.x,
+          y: this.carPos.y,
+          z: this.carPos.z,
+          yaw: this.carYaw,
+        });
         this.showBanner(
           car.vehicleType === 'motorcycle'
-            ? `ขี่${car.label} (WASD/Shift/Space/E)`
-            : `ขับ${car.label} (WASD/Shift/Space/E)`,
-          2.8
+            ? `ขี่${car.label} (เพื่อนซ้อนท้ายได้อีก 1 คน!)`
+            : `ขับ${car.label} (เพื่อนขึ้นนั่งด้วยกันได้อีก 1 คน!)`,
+          3.0
         );
       }
       return;
@@ -844,10 +1325,12 @@ export class WalkInteractionManager {
         this.cropTimers[cropIdx] = CROP_REGROW_COOLDOWN_SEC;
         this.cropInitialStage[cropIdx] = false;
         this.doubleJumpUnlocked = true;
+        this.goldenAuraRemaining = GOLDEN_AURA_DURATION_SEC;
         this.updateCropVisuals(0);
+        this.callbacks?.onCropHarvest?.(cropIdx);
         this.showBanner(
-          '🥬 เก็บผลผลิตแล้ว! ปลดล็อกกระโดด 2 ชั้นหมุนตัวสูงไกล (กด Space ซ้ำกลางอากาศ)',
-          4.2
+          '🥬✨ กินผักเกษตรแล้ว! ตัวเปลี่ยนสี + ออร่าสีทองกะพริบทั่วตัว & กระโดด 2 ชั้นหมุนตัว!',
+          4.5
         );
       }
       return;
@@ -859,6 +1342,20 @@ export class WalkInteractionManager {
         this.showBanner(
           `🌱 เหลือเพียงรากผัก รออีก ${formatCountdown(this.cropTimers[cropIdx])} จึงเก็บได้อีกครั้ง`,
           2.2
+        );
+      }
+      return;
+    }
+
+    if (prompt.kind === 'eat-food') {
+      const foodIdx = this.findClosestFoodIndex(input.playerPos);
+      if (foodIdx >= 0) {
+        const food = this.handles.edibleFoods[foodIdx];
+        this.doubleJumpUnlocked = true;
+        this.goldenAuraRemaining = GOLDEN_AURA_DURATION_SEC;
+        this.showBanner(
+          `✨ กิน${food.label}แล้ว! ตัวเปลี่ยนสี + ออร่าสีทองกะพริบทั่วทั้งตัว!`,
+          3.8
         );
       }
       return;
@@ -878,6 +1375,17 @@ export class WalkInteractionManager {
       this.footballPhys.vel.set(fx * power, input.sprint ? 7.4 : 5.6, fz * power);
       this.kickAnimTimer = 0.36;
       this.footballStealCooldown = 0.85;
+      this.callbacks?.onSportBall?.({
+        sport: 'football',
+        idx: 0,
+        x: this.footballPhys.pos.x,
+        y: this.footballPhys.pos.y,
+        z: this.footballPhys.pos.z,
+        vx: this.footballPhys.vel.x,
+        vy: this.footballPhys.vel.y,
+        vz: this.footballPhys.vel.z,
+        heldBy: null,
+      });
       return;
     }
 
@@ -898,8 +1406,20 @@ export class WalkInteractionManager {
         this.bballPhys[bestIdx].held = true;
         this.bballPhys[bestIdx].active = true;
         this.bballPhys[bestIdx].idleTimer = 0;
+        this.bballHeldBy[bestIdx] = this.selfId;
         this.bballStealCooldown[bestIdx] = 1.0;
         this.heldBasketballIdx = bestIdx;
+        this.callbacks?.onSportBall?.({
+          sport: 'basketball',
+          idx: bestIdx,
+          x: this.bballPhys[bestIdx].pos.x,
+          y: this.bballPhys[bestIdx].pos.y,
+          z: this.bballPhys[bestIdx].pos.z,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          heldBy: this.selfId,
+        });
         this.showBanner('ถือลูกบาสแล้ว! ระวังคู่แข่งวิ่งมาแย่ง — กด E เพื่อชู้ต', 2.6);
       }
       return;
@@ -939,6 +1459,7 @@ export class WalkInteractionManager {
     phys.held = false;
     phys.active = true;
     phys.idleTimer = 0;
+    this.bballHeldBy[idx] = null;
     this.heldBasketballIdx = null;
 
     const fx = Math.sin(playerYaw);
@@ -976,6 +1497,17 @@ export class WalkInteractionManager {
     }
     this.bballStealCooldown[idx] = 0.75;
     this.setBallWorldPos(meta.ball.mesh, phys.pos);
+    this.callbacks?.onSportBall?.({
+      sport: 'basketball',
+      idx,
+      x: phys.pos.x,
+      y: phys.pos.y,
+      z: phys.pos.z,
+      vx: phys.vel.x,
+      vy: phys.vel.y,
+      vz: phys.vel.z,
+      heldBy: null,
+    });
   }
 
   private spikeVolleyball(idx: number, playerPos: THREE.Vector3, playerYaw: number) {
@@ -1021,6 +1553,17 @@ export class WalkInteractionManager {
       dz / flightT
     );
     this.vballStealCooldown[idx] = 0.65;
+    this.callbacks?.onSportBall?.({
+      sport: 'volleyball',
+      idx,
+      x: phys.pos.x,
+      y: phys.pos.y,
+      z: phys.pos.z,
+      vx: phys.vel.x,
+      vy: phys.vel.y,
+      vz: phys.vel.z,
+      heldBy: null,
+    });
     this.showBanner('🏐 ตบลูกวอลเลย์บอลข้ามเน็ต!', 1.5);
   }
 
@@ -1073,6 +1616,17 @@ export class WalkInteractionManager {
           this.footballPhys.idleTimer = 0;
           this.footballPhys.cooldown = 0.55;
           this.footballStealCooldown = 1.6;
+          this.callbacks?.onSportBall?.({
+            sport: 'football',
+            idx: 0,
+            x: this.footballPhys.pos.x,
+            y: this.footballPhys.pos.y,
+            z: this.footballPhys.pos.z,
+            vx: this.footballPhys.vel.x,
+            vy: this.footballPhys.vel.y,
+            vz: this.footballPhys.vel.z,
+            heldBy: null,
+          });
           this.showBanner('⚽ คู่แข่งวิ่งเข้ามาแย่งลูกบอลไปแล้ว!', 1.9);
           continue;
         }
@@ -1095,11 +1649,13 @@ export class WalkInteractionManager {
           const stealR = phys.held ? 1.38 : 1.15;
           if (dist < stealR && phys.pos.y < meta.floorY + 2.0) {
             const wasHeld = phys.held;
-            if (phys.held && this.heldBasketballIdx === bIdx) {
+            if (phys.held) {
               phys.held = false;
-              this.heldBasketballIdx = null;
+              this.bballHeldBy[bIdx] = null;
+              if (this.heldBasketballIdx === bIdx) {
+                this.heldBasketballIdx = null;
+              }
             }
-            // Knock / pass away toward the opposite hoop
             const hoop =
               meta.hoopsWorld[
                 Math.hypot(this._v2.x - meta.hoopsWorld[0][0], this._v2.z - meta.hoopsWorld[0][2]) >
@@ -1113,8 +1669,19 @@ export class WalkInteractionManager {
             phys.vel.set((dx / len) * 9.5, 5.4, (dz / len) * 9.5);
             phys.idleTimer = 0;
             this.bballStealCooldown[bIdx] = 1.8;
+            this.callbacks?.onSportBall?.({
+              sport: 'basketball',
+              idx: bIdx,
+              x: phys.pos.x,
+              y: phys.pos.y,
+              z: phys.pos.z,
+              vx: phys.vel.x,
+              vy: phys.vel.y,
+              vz: phys.vel.z,
+              heldBy: null,
+            });
             this.showBanner(
-              wasHeld ? '🏀 คู่แข่งแย่งลูกบาสจากมือคุณไปแล้ว!' : '🏀 คู่แข่งตัดลูกบาสได้!',
+              wasHeld ? '🏀 คู่แข่งแย่งลูกบาสจากมือไปแล้ว!' : '🏀 คู่แข่งตัดลูกบาสได้!',
               2.0
             );
             break;
@@ -1169,6 +1736,17 @@ export class WalkInteractionManager {
             );
             phys.idleTimer = 0;
             this.vballStealCooldown[vIdx] = 1.5;
+            this.callbacks?.onSportBall?.({
+              sport: 'volleyball',
+              idx: vIdx,
+              x: phys.pos.x,
+              y: phys.pos.y,
+              z: phys.pos.z,
+              vx: phys.vel.x,
+              vy: phys.vel.y,
+              vz: phys.vel.z,
+              heldBy: null,
+            });
             this.showBanner('🏐 ฝ่ายตรงข้ามรับลูกและตีโต้กลับมา!', 1.8);
             break;
           }
@@ -1215,6 +1793,17 @@ export class WalkInteractionManager {
       this.footballPhys.vel.set(fx * 6.5, Math.max(this.footballPhys.vel.y, 1.4), fz * 6.5);
       this.footballPhys.cooldown = 0.22;
       this.footballStealCooldown = Math.max(this.footballStealCooldown, 0.55);
+      this.callbacks?.onSportBall?.({
+        sport: 'football',
+        idx: 0,
+        x: this.footballPhys.pos.x,
+        y: this.footballPhys.pos.y,
+        z: this.footballPhys.pos.z,
+        vx: this.footballPhys.vel.x,
+        vy: this.footballPhys.vel.y,
+        vz: this.footballPhys.vel.z,
+        heldBy: null,
+      });
     }
 
     if (!this.footballPhys.active) return;
@@ -1296,7 +1885,12 @@ export class WalkInteractionManager {
     }
   }
 
-  private updateBasketballPhysics(dt: number, playerPos: THREE.Vector3, playerYaw: number) {
+  private updateBasketballPhysics(
+    dt: number,
+    playerPos: THREE.Vector3,
+    playerYaw: number,
+    getRemotePlayerPose?: (id: string, outPos: THREE.Vector3) => number | null
+  ) {
     this.handles.interactiveBasketballs.forEach((meta, idx) => {
       const phys = this.bballPhys[idx];
       if (!phys.active) return;
@@ -1304,6 +1898,19 @@ export class WalkInteractionManager {
       if (phys.cooldown > 0) phys.cooldown = Math.max(0, phys.cooldown - dt);
 
       if (phys.held) {
+        const holderId = this.bballHeldBy[idx];
+        if (holderId && holderId !== this.selfId && getRemotePlayerPose) {
+          const rYaw = getRemotePlayerPose(holderId, this._v1);
+          if (rYaw !== null) {
+            phys.pos.set(
+              this._v1.x + Math.sin(rYaw) * 0.42,
+              this._v1.y + 1.45,
+              this._v1.z + Math.cos(rYaw) * 0.42
+            );
+            this.setBallWorldPos(meta.ball.mesh, phys.pos);
+          }
+          return;
+        }
         const fx = Math.sin(playerYaw);
         const fz = Math.cos(playerYaw);
         phys.pos.set(playerPos.x + fx * 0.42, playerPos.y + 1.45, playerPos.z + fz * 0.42);

@@ -128,7 +128,7 @@ export const MobileWalkControls: React.FC<MobileWalkControlsProps> = ({
           <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-emerald-200">Space</kbd> กระโดด
         </span>
         <span className="text-slate-300">
-          <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-rose-200">E</kbd> นั่ง/กีฬา/ขับรถ/แย่งรถ/เก็บผัก
+          <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-rose-200">E</kbd> นั่ง/กีฬา/ขับ-ซ้อนรถ/กินผัก-อาหาร
         </span>
       </div>
     );
@@ -197,29 +197,35 @@ export const MobileWalkControls: React.FC<MobileWalkControlsProps> = ({
       {/* Right Thumb: Contextual Action + Sprint + Jump */}
       <div className="pointer-events-auto flex flex-col items-end gap-2.5 touch-none select-none">
         {walkPrompt && (
-          <button
-            type="button"
-            aria-label={walkPrompt.label}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setActionPressed(true);
-              walkInputRef.current.actionTrigger += 1;
-            }}
-            onPointerUp={(e) => {
-              e.preventDefault();
-              setActionPressed(false);
-            }}
-            onPointerCancel={() => setActionPressed(false)}
-            className={`flex min-h-[46px] items-center gap-2 rounded-2xl border-2 px-4 py-2 text-xs font-bold shadow-[0_12px_30px_rgba(2,6,23,0.65)] transition-transform duration-75 ${
-              actionPressed
-                ? 'scale-95 border-emerald-300 bg-emerald-500 text-slate-950'
-                : 'border-emerald-400/80 bg-[#090e1a]/95 text-emerald-200'
-            }`}
-          >
-            <Hand className="h-4 w-4 shrink-0" />
-            <span>{walkPrompt.label.replace(/\s*\(E[^)]*\)/, '')}</span>
-          </button>
+          walkPrompt.kind === 'vehicle-full' ? (
+            <div className="flex min-h-[46px] items-center gap-2 rounded-2xl border-2 border-rose-400/70 bg-[#090e1a]/95 px-4 py-2 text-xs font-bold text-rose-200 shadow-[0_12px_30px_rgba(2,6,23,0.65)]">
+              <span>{walkPrompt.label}</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              aria-label={walkPrompt.label}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setActionPressed(true);
+                walkInputRef.current.actionTrigger += 1;
+              }}
+              onPointerUp={(e) => {
+                e.preventDefault();
+                setActionPressed(false);
+              }}
+              onPointerCancel={() => setActionPressed(false)}
+              className={`flex min-h-[46px] items-center gap-2 rounded-2xl border-2 px-4 py-2 text-xs font-bold shadow-[0_12px_30px_rgba(2,6,23,0.65)] transition-transform duration-75 ${
+                actionPressed
+                  ? 'scale-95 border-emerald-300 bg-emerald-500 text-slate-950'
+                  : 'border-emerald-400/80 bg-[#090e1a]/95 text-emerald-200'
+              }`}
+            >
+              <Hand className="h-4 w-4 shrink-0" />
+              <span>{walkPrompt.label.replace(/\s*\(E[^)]*\)/, '')}</span>
+            </button>
+          )
         )}
 
         <div className="flex items-end gap-3">
