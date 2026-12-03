@@ -81,6 +81,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     hemiLight: THREE.HemisphereLight;
     rimLight: THREE.DirectionalLight;
     stars: THREE.Points;
+    moonGroup: THREE.Group;
     mats: CampusMaterials;
     animHandles: AnimatedSceneHandles;
   } | null>(null);
@@ -89,7 +90,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     rig: NonNullable<typeof sceneLightingRef.current>,
     mode: LightingMode
   ) => {
-    const { scene, renderer, sunLight, hemiLight, rimLight, stars, mats, animHandles } = rig;
+    const { scene, renderer, sunLight, hemiLight, rimLight, stars, moonGroup, mats, animHandles } = rig;
     if (mode === 'evening') {
       scene.background = new THREE.Color(0xffcfa8);
       if (scene.fog instanceof THREE.Fog) {
@@ -106,6 +107,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       rimLight.intensity = 0.36;
       renderer.toneMappingExposure = 1.02;
       stars.visible = false;
+      moonGroup.visible = false;
       mats.cloudMat.color.setHex(0xffe6cc);
       mats.setShowcaseWindowsMode('evening');
       mats.windowGlass.emissive.setHex(0xf59e0b);
@@ -145,6 +147,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       rimLight.intensity = 0.07;
       renderer.toneMappingExposure = 1.06;
       stars.visible = true;
+      moonGroup.visible = true;
       mats.cloudMat.color.setHex(0x172033);
       mats.setShowcaseWindowsMode('night');
       mats.windowGlass.emissive.setHex(0xfde047);
@@ -173,17 +176,18 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       if (scene.fog instanceof THREE.Fog) {
         scene.fog.color.setHex(0xc8e8ff);
       }
-      scene.environmentIntensity = 1.0;
+      scene.environmentIntensity = 0.7;
       sunLight.color.setHex(0xfff5e0);
-      sunLight.intensity = 1.55;
+      sunLight.intensity = 1.085;
       sunLight.position.set(75, 115, 85);
       hemiLight.color.setHex(0x9bd6ff);
       hemiLight.groundColor.setHex(0x709e58);
-      hemiLight.intensity = 0.9;
+      hemiLight.intensity = 0.63;
       rimLight.color.setHex(0xdbeafe);
-      rimLight.intensity = 0.45;
-      renderer.toneMappingExposure = 1.08;
+      rimLight.intensity = 0.315;
+      renderer.toneMappingExposure = 0.96;
       stars.visible = false;
+      moonGroup.visible = false;
       mats.cloudMat.color.setHex(0xffffff);
       mats.setShowcaseWindowsMode('day');
       mats.windowGlass.emissive.setHex(0x1e3a8a);
@@ -346,11 +350,11 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       }
     });
 
-    // 3-Point Lighting Rig
-    const hemiLight = new THREE.HemisphereLight(0x9bd6ff, 0x709e58, 0.9);
+    // 3-Point Lighting Rig (Daylight baseline lowered by 30%)
+    const hemiLight = new THREE.HemisphereLight(0x9bd6ff, 0x709e58, 0.63);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff5e0, 1.55);
+    const sunLight = new THREE.DirectionalLight(0xfff5e0, 1.085);
     sunLight.position.set(75, 115, 85);
     sunLight.castShadow = !isSoftwareGl;
     sunLight.shadow.mapSize.width = 2048;
@@ -366,7 +370,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     sunLight.shadow.normalBias = 0.025;
     scene.add(sunLight);
 
-    const rimLight = new THREE.DirectionalLight(0xdbeafe, 0.45);
+    const rimLight = new THREE.DirectionalLight(0xdbeafe, 0.315);
     rimLight.position.set(-90, 50, -90);
     scene.add(rimLight);
 
@@ -388,10 +392,56 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     stars.visible = false;
     scene.add(stars);
 
+    // Giant Full Moon rising behind Building 4 in Night mode (พระจันทร์ดวงโตหลังอาคาร 4)
+    const moonGroup = new THREE.Group();
+    moonGroup.position.set(-4, 19.5, -138);
+    moonGroup.visible = false;
+    const moonMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(12.2, 24, 18),
+      new THREE.MeshBasicMaterial({ color: 0xfef9c3, fog: false })
+    );
+    moonGroup.add(moonMesh);
+    for (const [cx, cy, cz, cr] of [
+      [-4.2, 3.6, 10.6, 2.5],
+      [4.5, -2.4, 10.8, 3.0],
+      [-2.2, -5.2, 10.4, 1.9],
+      [3.2, 5.4, 9.8, 2.1],
+    ]) {
+      const crater = new THREE.Mesh(
+        new THREE.SphereGeometry(cr, 12, 10),
+        new THREE.MeshBasicMaterial({ color: 0xfde68a, fog: false })
+      );
+      crater.position.set(cx, cy, cz);
+      crater.scale.z = 0.45;
+      moonGroup.add(crater);
+    }
+    const moonInnerHalo = new THREE.Mesh(
+      new THREE.SphereGeometry(15.6, 24, 18),
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    const moonOuterHalo = new THREE.Mesh(
+      new THREE.SphereGeometry(20.5, 24, 18),
+      new THREE.MeshBasicMaterial({
+        color: 0xfde68a,
+        transparent: true,
+        opacity: 0.09,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    moonGroup.add(moonInnerHalo, moonOuterHalo);
+    scene.add(moonGroup);
+
     // Build Campus Geometry
     const mats = createCampusMaterials(renderer);
     const animHandles = buildNangrongCampus(scene, mats);
-    const rig = { scene, renderer, sunLight, hemiLight, rimLight, stars, mats, animHandles };
+    const rig = { scene, renderer, sunLight, hemiLight, rimLight, stars, moonGroup, mats, animHandles };
     sceneLightingRef.current = rig;
     applyLightingMode(rig, lightingModeRef.current);
 
@@ -773,52 +823,24 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         mc.mesh.rotation.y = Math.atan2(_trackTangent.x, _trackTangent.z);
       }
 
-      // Wheelie-popping motorcycle riding from Gate 2 to Nong Ta Mu with 2 riders, exhaust sparks & smoke
-      for (let i = 0; i < animHandles.wheelieMotos.length; i++) {
-        const wm = animHandles.wheelieMotos[i];
-        const cycle = (elapsed + wm.phase) % wm.cycleSec;
-        const rideWindow = wm.cycleSec * 0.92;
-        const u = cycle < rideWindow ? cycle / rideWindow : 1;
-        wm.curve.getPointAt(u, _trackPos);
-        wm.curve.getTangentAt(u, _trackTangent);
-        wm.root.position.copy(_trackPos);
-        wm.root.rotation.y = Math.atan2(_trackTangent.x, _trackTangent.z);
-
-        const pitch = -0.51 + Math.sin(elapsed * 4.8 + i) * 0.055;
-        wm.wheeliePivot.rotation.x = pitch;
-        wm.frontWheel.rotation.x += dt * 11;
-        wm.rearWheel.rotation.x += dt * (cycle < rideWindow ? 14 : 6);
-
-        const cosP = Math.cos(pitch);
-        const sinP = Math.sin(pitch);
-        const exY = 0.31;
-        const exZ = -0.39;
-        const tipX = -0.24;
-        const tipY = 0.32 + exY * cosP - exZ * sinP;
-        const tipZ = -0.6 + exY * sinP + exZ * cosP;
-
-        for (let sIdx = 0; sIdx < wm.sparks.length; sIdx++) {
-          const sp = wm.sparks[sIdx];
-          const su = (elapsed * 3.1 + sp.offset) % 1;
-          sp.mesh.position.set(
-            tipX + sp.vx * su,
-            Math.max(0.03, tipY + sp.vy * su - 0.55 * su * su),
-            tipZ + sp.vz * su
-          );
-          const sc = Math.max(0.05, (1 - su) * 1.15);
-          sp.mesh.scale.setScalar(sc);
-        }
-
-        for (let pIdx = 0; pIdx < wm.smokePuffs.length; pIdx++) {
-          const puff = wm.smokePuffs[pIdx];
-          const pu = (elapsed * 1.15 + puff.offset) % 1;
-          puff.mesh.position.set(
-            tipX + puff.vx * pu + Math.sin(elapsed * 4 + puff.offset * 6) * 0.09 * pu,
-            tipY + puff.vy * pu,
-            tipZ + puff.vz * pu
-          );
-          puff.mesh.scale.setScalar(0.28 + pu * 1.45);
-          puff.mat.opacity = (1 - pu) * (1 - pu) * 0.68;
+      // Marching Band 10 members in red uniforms performing in front of Dome 1 Agri-Garden wing
+      for (let i = 0; i < animHandles.marchingPlayers.length; i++) {
+        const mp = animHandles.marchingPlayers[i];
+        const beat = elapsed * 6.4 + mp.phase;
+        mp.torso.rotation.z = Math.sin(beat * 0.5) * 0.06;
+        if (mp.instrument === 'snare' || mp.instrument === 'bass') {
+          const strike = Math.sin(beat * 1.35);
+          mp.armL.rotation.x = -0.82 + strike * 0.36;
+          mp.armR.rotation.x = -0.82 - strike * 0.36;
+        } else if (mp.instrument === 'cymbal') {
+          const clash = Math.abs(Math.sin(beat * 0.9));
+          mp.armL.rotation.set(-1.05, 0, -0.14 + clash * 0.28);
+          mp.armR.rotation.set(-1.05, 0, 0.14 - clash * 0.28);
+        } else {
+          const sway = Math.sin(beat * 0.75) * 0.09;
+          mp.torso.rotation.x = Math.sin(beat * 0.75) * 0.05;
+          mp.armL.rotation.x = -1.1 + sway;
+          mp.armR.rotation.x = -1.1 + sway;
         }
       }
 

@@ -14,7 +14,6 @@ import {
   RotateCw,
   Sun,
   Sunset,
-  Users,
   Volume2,
   VolumeX,
   X,
@@ -25,7 +24,6 @@ import {
   CampusZone,
   ZONE_TABS,
 } from '../data/campusLocations';
-import { VisitorStats } from '../hooks/useVisitorStats';
 import { AutoPreviewMode, LabelMode, LightingMode } from './SchoolMapCanvas';
 
 interface HudOverlayProps {
@@ -36,7 +34,6 @@ interface HudOverlayProps {
   autoPreviewMode: AutoPreviewMode;
   dockCollapsed: boolean;
   musicEnabled: boolean;
-  visitorStats: VisitorStats;
   onSelectLocation: (id: string | null) => void;
   onChangeZone: (zone: CampusZone) => void;
   onChangeLabelMode: (mode: LabelMode) => void;
@@ -56,7 +53,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   autoPreviewMode,
   dockCollapsed,
   musicEnabled,
-  visitorStats,
   onSelectLocation,
   onChangeZone,
   onChangeLabelMode,
@@ -172,55 +168,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </button>
         </div>
 
-        {/* Top-Right Stack: Live Visitor Stats + Desktop/Tablet Location Info Card */}
-        <div className="pointer-events-none flex flex-col items-end gap-2.5">
-          {/* Modern Live Visitor & Total Visits Widget */}
-          <section
-            aria-label="สถิติผู้เข้าชมเว็บไซต์"
-            className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-white/15 bg-[#090e1a]/90 px-3 py-2 text-slate-100 shadow-[0_14px_38px_rgba(2,6,23,0.45)] backdrop-blur-md sm:gap-4 sm:px-4 sm:py-2.5"
-          >
-            <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-400/35 bg-emerald-500/15 text-emerald-300 sm:h-9 sm:w-9">
-                <Users className="h-4 w-4" aria-hidden="true" />
-              </div>
-              <div className="min-w-0 leading-tight">
-                <div className="text-[10px] font-medium text-slate-400 whitespace-nowrap sm:text-[11px]">
-                  <span className="sm:hidden">ดูอยู่</span>
-                  <span className="hidden sm:inline">กำลังดูอยู่ตอนนี้</span>
-                </div>
-                <div className="font-display text-sm font-bold tracking-tight tabular-nums text-emerald-300 whitespace-nowrap sm:text-base">
-                  {visitorStats.activeViewers !== null
-                    ? visitorStats.activeViewers.toLocaleString('th-TH')
-                    : '—'}
-                  <span className="ml-1 text-[11px] font-medium text-slate-400">คน</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="h-7 w-px shrink-0 bg-white/15" aria-hidden="true" />
-
-            <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-sky-400/35 bg-sky-500/15 text-sky-300 sm:h-9 sm:w-9">
-                <Eye className="h-4 w-4" aria-hidden="true" />
-              </div>
-              <div className="min-w-0 leading-tight">
-                <div className="text-[10px] font-medium text-slate-400 whitespace-nowrap sm:text-[11px]">
-                  <span className="sm:hidden">ทั้งหมด</span>
-                  <span className="hidden sm:inline">เข้าชมทั้งหมด</span>
-                </div>
-                <div className="font-display text-sm font-bold tracking-tight tabular-nums text-sky-200 whitespace-nowrap sm:text-base">
-                  {visitorStats.totalVisits !== null
-                    ? visitorStats.totalVisits.toLocaleString('th-TH')
-                    : '—'}
-                  <span className="ml-1 text-[11px] font-medium text-slate-400">ครั้ง</span>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Desktop & Tablet Info Card (md and up) */}
-          {selectedLocation && (
-            <aside
+        {/* Top-Right: Desktop/Tablet Location Info Card */}
+        {selectedLocation && (
+          <aside
               aria-label="ข้อมูลสถานที่"
               className="pointer-events-auto hidden w-80 rounded-2xl border border-white/15 bg-[#090e1a]/92 p-4 text-slate-100 shadow-[0_20px_50px_rgba(2,6,23,0.55)] md:block lg:w-[360px]"
             >
@@ -298,9 +248,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   </button>
                 </div>
               </div>
-            </aside>
-          )}
-        </div>
+          </aside>
+        )}
       </div>
 
       {/* Bottom Spatial Area: Mobile Compact Location Sheet + Unified 2030 Control Dock */}

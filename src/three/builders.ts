@@ -71,16 +71,13 @@ export interface AnimatedSceneHandles {
     cycleSec: number;
     phase: number;
   }[];
-  wheelieMotos: {
-    root: THREE.Group;
-    wheeliePivot: THREE.Group;
-    frontWheel: THREE.Object3D;
-    rearWheel: THREE.Object3D;
-    curve: THREE.CatmullRomCurve3;
-    cycleSec: number;
+  marchingPlayers: {
+    group: THREE.Group;
+    torso: THREE.Object3D;
+    armL: THREE.Object3D;
+    armR: THREE.Object3D;
     phase: number;
-    sparks: { mesh: THREE.Mesh; offset: number; vx: number; vy: number; vz: number }[];
-    smokePuffs: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; offset: number; vx: number; vy: number; vz: number }[];
+    instrument: 'trumpet' | 'cymbal' | 'horn' | 'snare' | 'bass' | 'tuba';
   }[];
   workers: {
     armL: THREE.Object3D;
@@ -1158,7 +1155,7 @@ export function buildNangrongCampus(
     fans: [],
     parkingCars: [],
     motorcycleMovers: [],
-    wheelieMotos: [],
+    marchingPlayers: [],
     workers: [],
     cheerSpecs: [],
     thaiMusicians: [],
@@ -1290,18 +1287,6 @@ export function buildNangrongCampus(
     dash.position.set(x, 0.17, -108.5);
     terrainGroup.add(dash);
   }
-
-  // East Connector Lane linking Gate 2 / Main Northern Road directly to Nong Ta Mu Park (ถนนเชื่อมประตู 2 -> หนองตาหมู่)
-  addRoad(106.8, 32.5, 3.6, 89.5);
-  for (let z = -8; z <= 73; z += 5.5) {
-    const dash = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.02, 2.4), mats.wallWhite);
-    dash.position.set(106.8, 0.17, z);
-    terrainGroup.add(dash);
-  }
-  const nongTaMuEntryPad = new THREE.Mesh(new THREE.BoxGeometry(9.0, 0.1, 7.2), mats.road);
-  nongTaMuEntryPad.position.set(110.5, 0.11, -12.0);
-  nongTaMuEntryPad.receiveShadow = true;
-  terrainGroup.add(nongTaMuEntryPad);
 
   // Left entrance road running North->South past Blue Walkway, Heart Check-in, Garage & Teacher Housing
   addRoad(-60, 0.5, 7.5, 157);
@@ -1558,207 +1543,6 @@ export function buildNangrongCampus(
     enableShadows(g);
     tagClickable(g, 'main-gate', handles);
     scene.add(g);
-
-    // Wheelie-popping motorcycle with 2 riders, exhaust pipe, sparks & exhaust smoke riding from Gate 2 to Nong Ta Mu
-    {
-      const root = new THREE.Group();
-      root.position.set(68.8, 0.16, 73.5);
-      root.rotation.y = Math.PI / 2;
-
-      // Pivot at rear axle so tilting -X lifts front wheel high in a classic wheelie while rear tire stays grounded
-      const wheeliePivot = new THREE.Group();
-      wheeliePivot.position.set(0, 0.32, -0.6);
-      root.add(wheeliePivot);
-
-      const bikeRed = mats.getColorMat(0xdc2626);
-      const trimBlack = mats.wallMatteBlack;
-      const chromeMat = mats.steelSilver;
-      const tireGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.16, 12);
-      tireGeo.rotateZ(Math.PI / 2);
-      const rimGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.18, 10);
-      rimGeo.rotateZ(Math.PI / 2);
-
-      // Rear wheel (centered at pivot origin)
-      const rearWheel = new THREE.Group();
-      rearWheel.add(new THREE.Mesh(tireGeo, trimBlack), new THREE.Mesh(rimGeo, chromeMat));
-      wheeliePivot.add(rearWheel);
-
-      // Front wheel (extended forward +Z = +1.26)
-      const frontWheel = new THREE.Group();
-      frontWheel.position.set(0, 0, 1.26);
-      frontWheel.add(new THREE.Mesh(tireGeo, trimBlack), new THREE.Mesh(rimGeo, chromeMat));
-      wheeliePivot.add(frontWheel);
-
-      // Swingarm, main frame, sporty fuel tank & long dual seat
-      const swingarm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.72), chromeMat);
-      swingarm.position.set(0, 0.04, 0.28);
-      const engine = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.42), chromeMat);
-      engine.position.set(0, 0.18, 0.52);
-      const frameBody = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 1.12), bikeRed);
-      frameBody.position.set(0, 0.36, 0.44);
-      const tank = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.24, 0.46), bikeRed);
-      tank.position.set(0, 0.52, 0.72);
-      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.88), trimBlack);
-      seat.position.set(0, 0.48, 0.14);
-      const rearFender = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 0.36), bikeRed);
-      rearFender.position.set(0, 0.42, -0.22);
-      rearFender.rotation.x = 0.28;
-      const tailLight = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.08), mats.getColorMat(0xef4444));
-      tailLight.position.set(0, 0.44, -0.38);
-      tailLight.userData.noShadow = true;
-
-      // Front fork, shield & bright headlight
-      for (const fx of [-0.13, 0.13]) {
-        const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.86, 6), chromeMat);
-        fork.position.set(fx, 0.38, 1.12);
-        fork.rotation.x = -0.34;
-        wheeliePivot.add(fork);
-      }
-      const frontCowl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 0.24), bikeRed);
-      frontCowl.position.set(0, 0.68, 0.96);
-      const headlight = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.1), mats.lampGlowMat);
-      headlight.position.set(0, 0.7, 1.1);
-      headlight.userData.noShadow = true;
-      const handlebar = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.07, 0.07), trimBlack);
-      handlebar.position.set(0, 0.82, 0.92);
-      wheeliePivot.add(swingarm, engine, frameBody, tank, seat, rearFender, tailLight, frontCowl, headlight, handlebar);
-
-      // Angled Exhaust Pipe on right side sticking out backward with glowing hot core tip
-      const exhaustGroup = new THREE.Group();
-      exhaustGroup.position.set(-0.24, 0.14, 0.2);
-      exhaustGroup.rotation.x = -0.22; // tilts upward cleanly along rear body
-      const headerPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.45, 8), chromeMat);
-      headerPipe.rotation.x = Math.PI / 2;
-      headerPipe.position.set(0, -0.02, 0.18);
-      const muffler = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.072, 0.62, 8), trimBlack);
-      muffler.rotation.x = Math.PI / 2;
-      muffler.position.set(0, 0.04, -0.28);
-      const mufflerBand = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.1, 8), chromeMat);
-      mufflerBand.rotation.x = Math.PI / 2;
-      mufflerBand.position.set(0, 0.04, -0.54);
-      const exhaustCore = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.06, 8), mats.getColorMat(0xf97316));
-      exhaustCore.rotation.x = Math.PI / 2;
-      exhaustCore.position.set(0, 0.04, -0.6);
-      exhaustCore.userData.noShadow = true;
-      exhaustGroup.add(headerPipe, muffler, mufflerBand, exhaustCore);
-      wheeliePivot.add(exhaustGroup);
-
-      // Helper for adding seated riders (Driver + Pillion Passenger)
-      const addRider = (
-        zPos: number,
-        jacketColor: number,
-        helmetColor: number,
-        torsoTilt: number,
-        armTilt: number
-      ) => {
-        const rg = new THREE.Group();
-        rg.position.set(0, 0.52, zPos);
-
-        const hips = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.18, 0.28), mats.getColorMat(0x1e293b));
-        hips.position.y = 0.08;
-        for (const lx of [-0.19, 0.19]) {
-          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.46, 0.18), mats.getColorMat(0x1e293b));
-          leg.position.set(lx, -0.1, 0.1);
-          leg.rotation.x = -0.35;
-          rg.add(leg);
-        }
-
-        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.26), mats.getColorMat(jacketColor));
-        torso.position.set(0, 0.4, -0.02);
-        torso.rotation.x = torsoTilt;
-        rg.add(torso);
-
-        for (const ax of [-0.25, 0.25]) {
-          const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.46, 0.12), mats.getColorMat(jacketColor));
-          arm.position.set(ax, 0.48, 0.2);
-          arm.rotation.x = armTilt;
-          rg.add(arm);
-        }
-
-        const helmet = new THREE.Mesh(new THREE.IcosahedronGeometry(0.24, 1), mats.getColorMat(helmetColor));
-        helmet.position.set(0, 0.82, torsoTilt * 0.25);
-        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.13, 0.16), trimBlack);
-        visor.position.set(0, 0.81, torsoTilt * 0.25 + 0.16);
-        rg.add(helmet, visor);
-
-        wheeliePivot.add(rg);
-      };
-
-      // Rider 1: Driver holding raised handlebars
-      addRider(0.44, 0x0f172a, 0xfacc15, 0.28, -1.05);
-      // Rider 2: Pillion passenger holding tightly behind driver
-      addRider(0.02, 0x2563eb, 0xf8fafc, 0.36, -0.92);
-
-      // Default elevated wheelie angle (~29 degrees upward)
-      wheeliePivot.rotation.x = -0.51;
-
-      // Glowing Exhaust Sparks (14 ballistic yellow/orange particles shooting out behind the exhaust)
-      const sparkColors = [0xfef08a, 0xfacc15, 0xf97316, 0xef4444];
-      const sparks: AnimatedSceneHandles['wheelieMotos'][number]['sparks'] = [];
-      for (let i = 0; i < 14; i++) {
-        const sparkMat = new THREE.MeshBasicMaterial({ color: sparkColors[i % sparkColors.length] });
-        const spark = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.16), sparkMat);
-        spark.userData.noShadow = true;
-        root.add(spark);
-        sparks.push({
-          mesh: spark,
-          offset: i / 14,
-          vx: (((i * 7) % 11) - 5) * 0.08,
-          vy: -0.25 + (((i * 5) % 9) - 4) * 0.09,
-          vz: -1.6 - (i % 4) * 0.45,
-        });
-      }
-
-      // Billowing Exhaust Smoke Puffs (12 expanding translucent puffs rising & trailing behind)
-      const smokePuffs: AnimatedSceneHandles['wheelieMotos'][number]['smokePuffs'] = [];
-      for (let i = 0; i < 12; i++) {
-        const smokeMat = new THREE.MeshBasicMaterial({
-          color: i % 2 === 0 ? 0xe2e8f0 : 0xcbd5e1,
-          transparent: true,
-          opacity: 0.72,
-          depthWrite: false,
-        });
-        const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.24, 0), smokeMat);
-        puff.userData.noShadow = true;
-        root.add(puff);
-        smokePuffs.push({
-          mesh: puff,
-          mat: smokeMat,
-          offset: i / 12,
-          vx: (((i * 3) % 7) - 3) * 0.07,
-          vy: 0.65 + (i % 3) * 0.22,
-          vz: -2.2 - (i % 4) * 0.38,
-        });
-      }
-
-      // Continuous path from Gate 2 -> East along Main Northern Road -> South along East Connector Road -> Nong Ta Mu
-      const gate2ToNongTaMuCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(68.8, 0.16, 73.5),
-        new THREE.Vector3(70.5, 0.16, 77.8),
-        new THREE.Vector3(88.0, 0.16, 78.2),
-        new THREE.Vector3(105.6, 0.16, 77.5),
-        new THREE.Vector3(106.8, 0.16, 56.0),
-        new THREE.Vector3(106.8, 0.16, 20.0),
-        new THREE.Vector3(108.5, 0.16, 0.0),
-        new THREE.Vector3(113.8, 0.16, -12.0),
-        new THREE.Vector3(114.6, 0.16, -28.0),
-        new THREE.Vector3(115.2, 0.16, -46.0),
-      ]);
-
-      enableShadows(root);
-      scene.add(root);
-      handles.wheelieMotos.push({
-        root,
-        wheeliePivot,
-        frontWheel,
-        rearWheel,
-        curve: gate2ToNongTaMuCurve,
-        cycleSec: 15.0,
-        phase: 0,
-        sparks,
-        smokePuffs,
-      });
-    }
   }
 
   // 2.3 จุดสแกนใบหน้า & สแกนวัตถุ
@@ -5937,6 +5721,205 @@ export function buildNangrongCampus(
     scene.add(g);
   }
 
+  // 6.3.5 วงโยธวาทิต 10 คน ชุดสีแดง ยืนเล่นเครื่องดนตรีอย่างเป็นระเบียบ (หน้าปีกโดมฝั่งสวนเกษตร)
+  {
+    const bandGroup = new THREE.Group();
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(17.2, 0.18, 6.8), mats.plazaTile);
+    pad.position.y = 0.09;
+    pad.receiveShadow = true;
+    bandGroup.add(pad);
+
+    const trimLineF = new THREE.Mesh(new THREE.BoxGeometry(17.3, 0.04, 0.22), mats.getColorMat(0xdc2626));
+    trimLineF.position.set(0, 0.19, -3.28);
+    const trimLineB = new THREE.Mesh(new THREE.BoxGeometry(17.3, 0.04, 0.22), mats.getColorMat(0xdc2626));
+    trimLineB.position.set(0, 0.19, 3.28);
+    bandGroup.add(trimLineF, trimLineB);
+
+    const redUniform = mats.getColorMat(0xdc2626);
+    const darkRedTrim = mats.getColorMat(0x991b1b);
+    const skinMat = mats.getColorMat(0xf5cbb0);
+    const hairMat = mats.wallMatteBlack;
+    const whiteMat = mats.wallWhite;
+    const brassMat = mats.goldTrim;
+    const silverMat = mats.steelSilver;
+
+    const createBandMember = (
+      x: number,
+      z: number,
+      instrument: 'trumpet' | 'cymbal' | 'horn' | 'snare' | 'bass' | 'tuba',
+      phase: number
+    ) => {
+      const mg = new THREE.Group();
+      mg.position.set(x, 0.18, z);
+      mg.rotation.y = Math.PI; // Face neatly outward toward Agri-Garden (-Z)
+
+      // Neat dark trousers with red side stripes + white marching shoes
+      for (const lx of [-0.14, 0.14]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.68, 0.18), darkRedTrim);
+        leg.position.set(lx, 0.34, 0);
+        const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.1, 0.26), whiteMat);
+        shoe.position.set(lx, 0.05, 0.04);
+        mg.add(leg, shoe);
+      }
+
+      const torso = new THREE.Group();
+      torso.position.set(0, 0.68, 0);
+
+      // Crisp red marching band jacket with gold belt, white cross-sash & gold shoulder epaulets
+      const jacket = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.62, 0.28), redUniform);
+      jacket.position.y = 0.31;
+      const belt = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.09, 0.3), whiteMat);
+      belt.position.y = 0.08;
+      const sash = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.66, 0.31), brassMat);
+      sash.position.set(0, 0.32, 0);
+      sash.rotation.z = 0.45;
+      const epL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.07, 0.26), brassMat);
+      epL.position.set(-0.22, 0.63, 0);
+      const epR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.07, 0.26), brassMat);
+      epR.position.set(0.22, 0.63, 0);
+
+      // Head + Tall red/gold marching Shako Hat with white feather plume
+      const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 0), skinMat);
+      head.position.y = 0.8;
+      const hair = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 0), hairMat);
+      hair.position.set(0, 0.82, -0.04);
+      const shako = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.18, 0.34, 10), redUniform);
+      shako.position.set(0, 1.04, 0);
+      const shakoBand = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.07, 10), brassMat);
+      shakoBand.position.set(0, 0.92, 0);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.05, 0.14), hairMat);
+      visor.position.set(0, 0.89, 0.18);
+      const plume = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.28, 6), whiteMat);
+      plume.position.set(0, 1.32, 0.05);
+
+      torso.add(jacket, belt, sash, epL, epR, head, hair, shako, shakoBand, visor, plume);
+
+      // Arms
+      const armL = new THREE.Group();
+      armL.position.set(-0.31, 0.55, 0.02);
+      const armLM = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.46, 0.13), redUniform);
+      armLM.position.y = -0.18;
+      armL.add(armLM);
+
+      const armR = new THREE.Group();
+      armR.position.set(0.31, 0.55, 0.02);
+      const armRM = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.46, 0.13), redUniform);
+      armRM.position.y = -0.18;
+      armR.add(armRM);
+
+      // Distinct Marching Band Instruments
+      if (instrument === 'trumpet') {
+        armL.rotation.x = -1.25;
+        armR.rotation.x = -1.25;
+        const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.58, 6), brassMat);
+        tube.rotation.x = Math.PI / 2;
+        tube.position.set(0, 0.76, 0.42);
+        const bell = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.2, 8, 1, true), brassMat);
+        bell.rotation.x = -Math.PI / 2;
+        bell.position.set(0, 0.76, 0.72);
+        torso.add(tube, bell);
+      } else if (instrument === 'horn') {
+        armL.rotation.x = -1.1;
+        armR.rotation.x = -1.1;
+        const loop = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.032, 6, 12), brassMat);
+        loop.position.set(0.06, 0.48, 0.32);
+        const bell = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.24, 8), brassMat);
+        bell.rotation.x = -Math.PI / 2.2;
+        bell.position.set(0.14, 0.58, 0.46);
+        torso.add(loop, bell);
+      } else if (instrument === 'cymbal') {
+        armL.rotation.x = -1.05;
+        armR.rotation.x = -1.05;
+        const cymL = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.03, 12), brassMat);
+        cymL.rotation.z = Math.PI / 2;
+        cymL.position.set(0.06, -0.34, 0.18);
+        armL.add(cymL);
+        const cymR = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.03, 12), brassMat);
+        cymR.rotation.z = Math.PI / 2;
+        cymR.position.set(-0.06, -0.34, 0.18);
+        armR.add(cymR);
+      } else if (instrument === 'snare') {
+        armL.rotation.x = -0.82;
+        armR.rotation.x = -0.82;
+        const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.22, 12), whiteMat);
+        shell.position.set(0, 0.16, 0.36);
+        const rimTop = new THREE.Mesh(new THREE.CylinderGeometry(0.275, 0.275, 0.04, 12), brassMat);
+        rimTop.position.set(0, 0.26, 0.36);
+        torso.add(shell, rimTop);
+        for (const arm of [armL, armR]) {
+          const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.36, 5), whiteMat);
+          stick.rotation.x = Math.PI / 2;
+          stick.position.set(0, -0.36, 0.22);
+          arm.add(stick);
+        }
+      } else if (instrument === 'bass') {
+        armL.rotation.x = -0.95;
+        armR.rotation.x = -0.95;
+        const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.38, 14), redUniform);
+        drum.rotation.z = Math.PI / 2;
+        drum.position.set(0, 0.28, 0.42);
+        const headL = new THREE.Mesh(new THREE.CylinderGeometry(0.41, 0.41, 0.4, 14), whiteMat);
+        headL.rotation.z = Math.PI / 2;
+        headL.position.set(0, 0.28, 0.42);
+        const trimRing = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.43, 0.3, 14), brassMat);
+        trimRing.rotation.z = Math.PI / 2;
+        trimRing.position.set(0, 0.28, 0.42);
+        torso.add(headL, trimRing, drum);
+        const mallet = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.34, 5), silverMat);
+        mallet.rotation.x = Math.PI / 2;
+        mallet.position.set(0, -0.34, 0.2);
+        armR.add(mallet);
+      } else {
+        // Sousaphone / Tuba
+        armL.rotation.x = -0.95;
+        armR.rotation.x = -0.95;
+        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.065, 8, 16), brassMat);
+        coil.position.set(0.05, 0.46, 0.06);
+        const bell = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.42, 12, 1, true), brassMat);
+        bell.rotation.x = -Math.PI / 4;
+        bell.position.set(-0.22, 1.08, 0.34);
+        torso.add(coil, bell);
+      }
+
+      torso.add(armL, armR);
+      mg.add(torso);
+      bandGroup.add(mg);
+
+      handles.marchingPlayers.push({
+        group: mg,
+        torso,
+        armL,
+        armR,
+        phase,
+        instrument,
+      });
+    };
+
+    // Orderly 2 rows x 5 columns = 10 marching band musicians standing in front of Dome 1 Agri-Garden wing
+    const formation: [number, number, 'trumpet' | 'cymbal' | 'horn' | 'snare' | 'bass' | 'tuba'][] = [
+      // Front row (5) facing Agri-Garden (-Z)
+      [-5.6, -1.35, 'trumpet'],
+      [-2.8, -1.35, 'trumpet'],
+      [0.0, -1.35, 'cymbal'],
+      [2.8, -1.35, 'trumpet'],
+      [5.6, -1.35, 'horn'],
+      // Back row (5) neatly aligned right behind
+      [-5.6, 1.35, 'snare'],
+      [-2.8, 1.35, 'bass'],
+      [0.0, 1.35, 'bass'],
+      [2.8, 1.35, 'snare'],
+      [5.6, 1.35, 'tuba'],
+    ];
+    formation.forEach(([mx, mz, inst], idx) => {
+      createBandMember(mx, mz, inst, idx * 0.45);
+    });
+
+    bandGroup.position.set(77, 0, -34.5);
+    enableShadows(bandGroup);
+    tagClickable(bandGroup, 'marching-band', handles);
+    scene.add(bandGroup);
+  }
+
   // 6.4 เวทีสีอิฐทรงปราสาทพนมรุ้ง & เสาธงชาติกลางเวที
   {
     const g = new THREE.Group();
@@ -6153,10 +6136,10 @@ export function buildNangrongCampus(
       lakeGroup.add(pad);
     }
 
-    // Lush lakeside trees placed safely outside the outer running track & Gate 2 -> Nong Ta Mu connector lane
+    // Lush lakeside trees placed safely outside the outer running track (เพิ่มต้นไม้รอบหนองตาหมู่)
     const shoreTrees: [number, number, number][] = [
-      // West / school-facing park edge (clear of x=106.8 connector road)
-      [-42, -55, 1.2], [-42, -32, 1.35], [-39.0, 42, 1.3], [-37.5, 62, 1.35],
+      // West / school-facing park edge (safely east of school brick wall x=104)
+      [-42, -55, 1.2], [-42, -32, 1.35], [-42, -10, 1.25], [-42, 14, 1.3], [-42, 38, 1.35], [-40, 62, 1.35],
       // North & North-East perimeter
       [-36, -68, 1.3], [-22, -77, 1.45], [-6, -82, 1.5], [10, -82, 1.4], [24, -79, 1.45], [40, -64, 1.35],
       // East perimeter
@@ -6370,7 +6353,7 @@ export function buildNangrongCampus(
     [51.2, -6.6], [54, -28], [54, -48], [63.2, 68], [72.8, 54],
     // Outer roads outside school perimeter walls (ไฟข้างถนนนอกโรงเรียน: หน้าโรงเรียน, ถนนด้านซ้าย, ถนนด้านหลัง)
     // Main Northern Road curbs (z=76.6 & z=87.4)
-    [-96, 76.6], [-74, 76.6], [-50, 76.6], [-28, 76.6], [-4, 76.6], [20, 76.6], [44, 76.6], [84, 76.6], [110.5, 76.6],
+    [-96, 76.6], [-74, 76.6], [-50, 76.6], [-28, 76.6], [-4, 76.6], [20, 76.6], [44, 76.6], [84, 76.6], [108, 76.6],
     [-85, 87.4], [-38, 87.4], [8, 87.4], [56, 87.4], [98, 87.4],
     // Outer West Road along West wall (x=-83.6)
     [-83.6, 72], [-83.6, 48], [-83.6, 24], [-83.6, 0], [-83.6, -24], [-83.6, -48], [-83.6, -72], [-83.6, -96],

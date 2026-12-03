@@ -13,19 +13,17 @@ import {
   SchoolMapCanvas,
 } from './components/SchoolMapCanvas';
 import { CAMPUS_LOCATIONS, CampusZone } from './data/campusLocations';
-import { useVisitorStats } from './hooks/useVisitorStats';
 
 export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeZone, setActiveZone] = useState<CampusZone>('all');
   const [labelMode, setLabelMode] = useState<LabelMode>('hidden');
-  const [lightingMode, setLightingMode] = useState<LightingMode>('evening');
+  const [lightingMode, setLightingMode] = useState<LightingMode>('day');
   const [autoPreviewMode, setAutoPreviewMode] = useState<AutoPreviewMode>('orbit360');
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(true);
   const [musicEnabled, setMusicEnabled] = useState<boolean>(true);
   const [resetToken, setResetToken] = useState<number>(0);
   const [webglError, setWebglError] = useState<string | null>(null);
-  const visitorStats = useVisitorStats();
 
   const musicPlayerRef = useRef<CampusMusicPlayer | null>(null);
 
@@ -193,7 +191,6 @@ export default function App() {
             autoPreviewMode={autoPreviewMode}
             dockCollapsed={dockCollapsed}
             musicEnabled={musicEnabled}
-            visitorStats={visitorStats}
             onSelectLocation={handleManualSelect}
             onChangeZone={handleChangeZone}
             onChangeLabelMode={handleChangeLabelMode}

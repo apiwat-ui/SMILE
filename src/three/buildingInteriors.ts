@@ -325,7 +325,7 @@ export function buildBuilding1Interior(
     addPartition(batch, mats, -w / 2 + i * bayW1, y1, d, fh - 0.3);
   }
 
-  // Room 1 (ซ้ายสุด): ห้องผู้อำนวยการโรงเรียน + ผู้อำนวยการนั่งทำงาน
+  // Room 1 (ซ้ายสุด): ห้องผู้อำนวยการโรงเรียน (ไม่มีคน)
   const r1x = -w / 2 + bayW1 * 0.5;
   batch.addBox('woodDesk', mats.wallWoodDark, r1x, y1 + 0.72, -0.2, 2.2, 0.1, 0.95);
   batch.addBox('woodDesk', mats.wallWoodDark, r1x - 0.85, y1 + 0.36, -0.2, 0.5, 0.7, 0.9);
@@ -334,73 +334,44 @@ export function buildBuilding1Interior(
   // Red/gold Thai flag & portrait behind Director desk
   batch.addBox('goldTrim', mats.goldTrim, r1x - 1.5, y1 + 1.15, -3.5, 0.12, 2.1, 0.12);
   batch.addBox('bezelBlack', mats.wallMatteBlack, r1x, y1 + 1.85, -d / 2 + 0.32, 2.2, 1.0, 0.1);
-  // Animated Director seated working
-  const director = createAnimatedPerson(mats, { shirtHex: 0xfef3c7, pantsHex: 0x1e293b, seated: true, scale: 1.05 });
-  director.group.position.set(r1x, y1, -0.95);
-  buildingGroup.add(director.group);
-  handles.indoorActors.push({ torso: director.torso, armL: director.armL, armR: director.armR, phase: 0.2, mode: 'work' });
 
-  // Room 2: ห้องบริหารทั่วไป (โต๊ะ 5 ตัว + คนทำงาน)
+  // Room 2: ห้องบริหารทั่วไป (โต๊ะ 5 ตัว ไม่มีคน)
   const r2x = -w / 2 + bayW1 * 1.5;
   const r2Coords: [number, number][] = [
     [-1.7, -1.6], [0, -1.6], [1.7, -1.6],
     [-1.0, 1.1], [1.0, 1.1],
   ];
-  r2Coords.forEach(([ox, oz], idx) => {
+  r2Coords.forEach(([ox, oz]) => {
     addOfficeDesk(batch, mats, r2x + ox, y1, oz, 0, true);
-    if (idx < 3) {
-      const staff = createAnimatedPerson(mats, { shirtHex: idx % 2 === 0 ? 0xe0f2fe : 0xfdf2f8, seated: true });
-      staff.group.position.set(r2x + ox, y1, oz - 0.52);
-      buildingGroup.add(staff.group);
-      handles.indoorActors.push({ torso: staff.torso, armL: staff.armL, armR: staff.armR, phase: idx * 0.9, mode: 'work' });
-    }
   });
 
-  // Room 3: ห้องบริหารงบประมาณ (โต๊ะทำงาน 8 ตัว + คนทำงานแผนกการเงิน)
+  // Room 3: ห้องบริหารงบประมาณ (โต๊ะทำงาน 8 ตัว ไม่มีคน)
   const r3x = -w / 2 + bayW1 * 2.5;
   for (let row = 0; row < 2; row++) {
     for (let col = 0; col < 4; col++) {
       const ox = -2.1 + col * 1.4;
       const oz = -1.6 + row * 2.5;
       addOfficeDesk(batch, mats, r3x + ox, y1, oz, 0, true, mats.steelBlue);
-      if ((row + col) % 2 === 0) {
-        const fin = createAnimatedPerson(mats, { shirtHex: 0xfef08a, seated: true });
-        fin.group.position.set(r3x + ox, y1, oz - 0.52);
-        buildingGroup.add(fin.group);
-        handles.indoorActors.push({ torso: fin.torso, armL: fin.armL, armR: fin.armR, phase: row + col * 0.7, mode: 'type' });
-      }
     }
   }
 
-  // Room 4: ห้องบริหารงานบุคคล (โต๊ะทำงาน 5 ตัว)
+  // Room 4: ห้องบริหารงานบุคคล (โต๊ะทำงาน 5 ตัว ไม่มีคน)
   const r4x = -w / 2 + bayW1 * 3.5;
   const r4Coords: [number, number][] = [
     [-1.7, -1.5], [0, -1.5], [1.7, -1.5],
     [-1.0, 1.1], [1.0, 1.1],
   ];
-  r4Coords.forEach(([ox, oz], idx) => {
+  r4Coords.forEach(([ox, oz]) => {
     addOfficeDesk(batch, mats, r4x + ox, y1, oz, 0, true);
-    if (idx < 2) {
-      const hr = createAnimatedPerson(mats, { shirtHex: 0xd1fae5, seated: true });
-      hr.group.position.set(r4x + ox, y1, oz - 0.52);
-      buildingGroup.add(hr.group);
-      handles.indoorActors.push({ torso: hr.torso, armL: hr.armL, armR: hr.armR, phase: idx * 1.3, mode: 'work' });
-    }
   });
 
-  // Room 5 (ขวาสุด): ห้องบริหารวิชาการ (โต๊ะทำงาน 8 ตัว)
+  // Room 5 (ขวาสุด): ห้องบริหารวิชาการ (โต๊ะทำงาน 8 ตัว ไม่มีคน)
   const r5x = -w / 2 + bayW1 * 4.5;
   for (let row = 0; row < 2; row++) {
     for (let col = 0; col < 4; col++) {
       const ox = -2.1 + col * 1.4;
       const oz = -1.6 + row * 2.5;
       addOfficeDesk(batch, mats, r5x + ox, y1, oz, 0, true);
-      if ((row === 0 && col % 2 === 1) || (row === 1 && col === 1)) {
-        const acad = createAnimatedPerson(mats, { shirtHex: 0xddd6fe, seated: true });
-        acad.group.position.set(r5x + ox, y1, oz - 0.52);
-        buildingGroup.add(acad.group);
-        handles.indoorActors.push({ torso: acad.torso, armL: acad.armL, armR: acad.armR, phase: col + 1.5, mode: 'work' });
-      }
     }
   }
 
@@ -570,18 +541,12 @@ export function buildBuilding3Interior(
   addPartition(batch, mats, 2.5, y1, d, fh - 0.3);
   addPartition(batch, mats, 11.5, y1, d, fh - 0.3);
 
-  // ห้องหมวดสังคมศึกษา
+  // ห้องหมวดสังคมศึกษา (ไม่มีคน)
   for (let row = 0; row < 2; row++) {
     for (let col = 0; col < 3; col++) {
       const dx = -14.2 + col * 2.5;
       const dz = -1.5 + row * 2.4;
       addOfficeDesk(batch, mats, dx, y1, dz, 0, true);
-      if ((row + col) % 2 === 0) {
-        const t = createAnimatedPerson(mats, { shirtHex: 0xbfdbfe, seated: true });
-        t.group.position.set(dx, y1, dz - 0.52);
-        buildingGroup.add(t.group);
-        handles.indoorActors.push({ torso: t.torso, armL: t.armL, armR: t.armR, phase: row + col, mode: 'work' });
-      }
     }
   }
 
@@ -669,21 +634,15 @@ export function buildBuilding4Interior(
   addOfficeDesk(batch, mats, compDeptX + 0.7, y2, -1.2, 0, true, mats.steelBlue);
   addOfficeDesk(batch, mats, compDeptX, y2, 1.2, 0, true, mats.steelBlue);
 
-  // Bays 1..7 (7 Computer Labs): glowing PC monitors + animated & seated students typing
+  // Bays 1..7 (7 Computer Labs): glowing PC monitors (ไม่มีคน)
   for (let bay = 1; bay <= 7; bay++) {
     const cx = -w / 2 + (bay + 0.5) * bayW2;
     buildStandardClassroom(batch, mats, cx, y2, bayW2 - 0.3, d, {
       withPc: true,
-      withStudents: true,
+      withStudents: false,
       cols: 2,
       rows: 2,
     });
-    // Add 1 foreground animated student actively playing/coding on PC per lab
-    const coder = createAnimatedPerson(mats, { shirtHex: bay % 2 === 0 ? 0xffffff : 0x38bdf8, seated: true, scale: 0.9 });
-    coder.group.position.set(cx - 0.85, y2, 1.55);
-    coder.group.rotation.y = Math.PI;
-    buildingGroup.add(coder.group);
-    handles.indoorActors.push({ torso: coder.torso, armL: coder.armL, armR: coder.armR, phase: bay * 0.65, mode: 'type' });
   }
 
   // --- ชั้น 3: ห้องเรียน 5 ห้อง (มีโต๊ะเรียน + ทีวีทุกห้อง) ---
