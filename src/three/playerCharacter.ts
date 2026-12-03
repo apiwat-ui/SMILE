@@ -24,8 +24,21 @@ export interface CharacterAnimState {
   landingSquash: number; // 0..1
   stridePhase: number;
   seated?: boolean;
-  kickProgress?: number; // 0..1 during kick
+  kickProgress?: number; // 0..1 during football kick
   holdingBall?: boolean;
+  somersaultProgress?: number; // 0..1 during double-jump 360 flip
+  jumpKickProgress?: number; // 0..1 during flying jump-kick hijack
+  ridingMoto?: boolean;
+}
+
+export interface EjectedNpcHandle {
+  group: THREE.Group;
+  torso: THREE.Group;
+  armL: THREE.Group;
+  armR: THREE.Group;
+  legL: THREE.Group;
+  legR: THREE.Group;
+  dispose: () => void;
 }
 
 function createContactShadowTexture(): THREE.CanvasTexture {
@@ -324,10 +337,54 @@ export function updateExplorerAnimation(
   const moveAmp = THREE.MathUtils.clamp(state.speedRatio, 0, 1.2);
   const isMoving = moveAmp > 0.05;
 
+  // Flying jump-kick hijack override (กระโดดถีบ)
+  if (state.jumpKickProgress && state.jumpKickProgress > 0) {
+    const k = Math.sin(state.jumpKickProgress * Math.PI);
+    hips.position.y = 0.78 + k * 0.14;
+    hips.scale.set(1, 1, 1);
+    hips.rotation.x = -0.34 * k;
+    legR.rotation.set(-1.55 * k, 0, 0);
+    legL.rotation.set(0.62 * k, 0, 0);
+    torso.rotation.x = -0.42 * k;
+    torso.rotation.y = -0.25 * k;
+    armL.rotation.set(0.68 * k, 0, 0.55 * k);
+    armR.rotation.set(-0.88 * k, 0, -0.42 * k);
+    head.rotation.x = 0.22 * k;
+    shadowMesh.scale.setScalar(0.75);
+    (shadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.25;
+    return;
+  }
+
+  // Seated riding motorcycle pose
+  if (state.ridingMoto) {
+    hips.position.y = THREE.MathUtils.damp(hips.position.y, 0.68, 18, dt);
+    hips.scale.set(1, 1, 1);
+    hips.rotation.x = THREE.MathUtils.damp(hips.rotation.x, 0, 16, dt);
+    legL.rotation.x = THREE.MathUtils.damp(legL.rotation.x, -0.92, 18, dt);
+    legR.rotation.x = THREE.MathUtils.damp(legR.rotation.x, -0.92, 18, dt);
+    legL.rotation.z = THREE.MathUtils.damp(legL.rotation.z, -0.26, 18, dt);
+    legR.rotation.z = THREE.MathUtils.damp(legR.rotation.z, 0.26, 18, dt);
+    armL.rotation.x = THREE.MathUtils.damp(armL.rotation.x, -1.06, 18, dt);
+    armR.rotation.x = THREE.MathUtils.damp(armR.rotation.x, -1.06, 18, dt);
+    armL.rotation.z = THREE.MathUtils.damp(armL.rotation.z, -0.18, 16, dt);
+    armR.rotation.z = THREE.MathUtils.damp(armR.rotation.z, 0.18, 16, dt);
+    torso.rotation.x = THREE.MathUtils.damp(torso.rotation.x, 0.24, 16, dt);
+    torso.rotation.y = THREE.MathUtils.damp(torso.rotation.y, 0, 16, dt);
+    head.rotation.x = THREE.MathUtils.damp(head.rotation.x, -0.16, 16, dt);
+    shadowMesh.scale.setScalar(0.75);
+    (shadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.22;
+    return;
+  }
+
+  // Reset leg straddle cleanly when off motorcycle
+  legL.rotation.z = THREE.MathUtils.damp(legL.rotation.z, 0, 14, dt);
+  legR.rotation.z = THREE.MathUtils.damp(legR.rotation.z, 0, 14, dt);
+
   // Seated pose on benches, chairs, auditorium & sala seats
   if (state.seated) {
     const breath = Math.sin(elapsed * 2.1);
     hips.position.y = THREE.MathUtils.damp(hips.position.y, 0.32, 16, dt);
+    hips.rotation.x = THREE.MathUtils.damp(hips.rotation.x, 0, 16, dt);
     hips.scale.set(1, 1, 1);
     legL.rotation.x = THREE.MathUtils.damp(legL.rotation.x, -1.32, 16, dt);
     legR.rotation.x = THREE.MathUtils.damp(legR.rotation.x, -1.32, 16, dt);
@@ -349,9 +406,26 @@ export function updateExplorerAnimation(
   (shadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.44 * airFactor;
 
   if (!state.grounded) {
+    if (state.somersaultProgress && state.somersaultProgress > 0) {
+      // Mid-air 360 forward somersault tuck (กระโดดสองครั้งหมุนตัว)
+      hips.position.y = 0.72;
+      hips.scale.set(1, 1, 1);
+      hips.rotation.x = state.somersaultProgress * Math.PI * 2;
+      legL.rotation.x = THREE.MathUtils.damp(legL.rotation.x, -0.98, 22, dt);
+      legR.rotation.x = THREE.MathUtils.damp(legR.rotation.x, -0.92, 22, dt);
+      armL.rotation.x = THREE.MathUtils.damp(armL.rotation.x, -0.95, 22, dt);
+      armR.rotation.x = THREE.MathUtils.damp(armR.rotation.x, -0.95, 22, dt);
+      armL.rotation.z = THREE.MathUtils.damp(armL.rotation.z, 0.34, 16, dt);
+      armR.rotation.z = THREE.MathUtils.damp(armR.rotation.z, -0.34, 16, dt);
+      torso.rotation.x = THREE.MathUtils.damp(torso.rotation.x, 0.48, 20, dt);
+      head.rotation.x = THREE.MathUtils.damp(head.rotation.x, 0.25, 18, dt);
+      return;
+    }
+
     // Mid-air athletic jump pose
     const rise = THREE.MathUtils.clamp(state.verticalVel / 10, -1, 1);
     hips.position.y = THREE.MathUtils.damp(hips.position.y, 0.72, 14, dt);
+    hips.rotation.x = THREE.MathUtils.damp(hips.rotation.x, 0, 18, dt);
     hips.scale.set(1, 1, 1);
 
     legL.rotation.x = THREE.MathUtils.damp(legL.rotation.x, -0.55 + rise * 0.15, 14, dt);
@@ -364,6 +438,8 @@ export function updateExplorerAnimation(
     head.rotation.x = THREE.MathUtils.damp(head.rotation.x, -0.06, 12, dt);
     return;
   }
+
+  hips.rotation.x = THREE.MathUtils.damp(hips.rotation.x, 0, 18, dt);
 
   // Landing squash-and-stretch recovery
   const squash = state.landingSquash;
@@ -429,4 +505,73 @@ export function updateExplorerAnimation(
     armR.rotation.x = 0.65 * k;
     torso.rotation.x = -0.18 * k;
   }
+}
+
+/**
+ * Reusable NPC driver figure that tumbles out onto the road when jump-kick hijacked.
+ */
+export function createEjectedNpcActor(mats: CampusMaterials): EjectedNpcHandle {
+  const group = new THREE.Group();
+  group.name = 'EjectedNpcActor';
+  group.visible = false;
+
+  const ownedGeos: THREE.BufferGeometry[] = [];
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    ownedGeos.push(g);
+    return g;
+  };
+
+  const skinMat = mats.getColorMat(0xf4c7a5);
+  const jacketMat = mats.getColorMat(0xf59e0b);
+  const pantsMat = mats.wallMatteBlack;
+  const helmetMat = mats.getColorMat(0xef4444);
+
+  const torso = new THREE.Group();
+  torso.position.y = 0.72;
+  group.add(torso);
+
+  const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.56, 0.28)), jacketMat);
+  body.position.y = 0.28;
+  torso.add(body);
+
+  const head = new THREE.Mesh(trackGeo(new THREE.IcosahedronGeometry(0.24, 0)), skinMat);
+  head.position.y = 0.74;
+  const cap = new THREE.Mesh(trackGeo(new THREE.IcosahedronGeometry(0.26, 0)), helmetMat);
+  cap.position.set(0, 0.79, -0.02);
+  cap.scale.set(1.02, 0.85, 1.04);
+  torso.add(head, cap);
+
+  const makeLimb = (w: number, h: number, d: number, mat: THREE.Material, px: number, py: number, parent: THREE.Object3D) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(px, py, 0);
+    const mesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, d)), mat);
+    mesh.position.y = -h * 0.5;
+    pivot.add(mesh);
+    parent.add(pivot);
+    return pivot;
+  };
+
+  const armL = makeLimb(0.14, 0.44, 0.14, skinMat, -0.32, 0.5, torso);
+  const armR = makeLimb(0.14, 0.44, 0.14, skinMat, 0.32, 0.5, torso);
+  const legL = makeLimb(0.17, 0.56, 0.19, pantsMat, -0.13, 0.72, group);
+  const legR = makeLimb(0.17, 0.56, 0.19, pantsMat, 0.13, 0.72, group);
+
+  group.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
+
+  return {
+    group,
+    torso,
+    armL,
+    armR,
+    legL,
+    legR,
+    dispose: () => {
+      for (const g of ownedGeos) g.dispose();
+    },
+  };
 }

@@ -128,7 +128,7 @@ export const MobileWalkControls: React.FC<MobileWalkControlsProps> = ({
           <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-emerald-200">Space</kbd> กระโดด
         </span>
         <span className="text-slate-300">
-          <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-rose-200">E</kbd> นั่ง/เล่นกีฬา/ขึ้นรถ
+          <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-rose-200">E</kbd> นั่ง/กีฬา/ขับรถ/แย่งรถ/เก็บผัก
         </span>
       </div>
     );

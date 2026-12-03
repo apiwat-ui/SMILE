@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CAMPUS_LOCATIONS, CampusLocation, CampusZone } from '../data/campusLocations';
-import { AnimatedSceneHandles, buildNangrongCampus } from '../three/builders';
+import { AnimatedSceneHandles, AnimatedSportBall, buildNangrongCampus } from '../three/builders';
 import {
   buildCampusCollisionWorld,
   getSupportHeightAt,
@@ -11,6 +11,7 @@ import {
 } from '../three/campusCollision';
 import { createCampusMaterials, CampusMaterials } from '../three/materials';
 import {
+  createEjectedNpcActor,
   createExplorerCharacter,
   ExplorerCharacterHandle,
   updateExplorerAnimation,
@@ -680,11 +681,17 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     // Build Campus Geometry + Walkable Collision World + Explorer Character + Interactive Manager
     const mats = createCampusMaterials(renderer);
     const animHandles = buildNangrongCampus(scene, mats);
+    const ballByMesh = new Map<THREE.Object3D, AnimatedSportBall>();
+    for (let i = 0; i < animHandles.sportBalls.length; i++) {
+      ballByMesh.set(animHandles.sportBalls[i].mesh, animHandles.sportBalls[i]);
+    }
     const collisionWorld = buildCampusCollisionWorld(
       animHandles.clickableGroups,
       animHandles.walkable
     );
-    const walkInteractions = new WalkInteractionManager(animHandles, collisionWorld);
+    const ejectedNpc = createEjectedNpcActor(mats);
+    scene.add(ejectedNpc.group);
+    const walkInteractions = new WalkInteractionManager(animHandles, collisionWorld, ejectedNpc);
     let lastEmittedPromptKey: string | null = null;
     let lastEmittedBanner: string | null = null;
 
@@ -708,6 +715,10 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     let verticalVel = 0;
     let grounded = true;
     let coyoteTimer = 0;
+    let airTime = 0;
+    let hasAirJump = false;
+    let somersaultTimer = 0;
+    const SOMERSAULT_DURATION = 0.68;
     let landingSquash = 0;
     let stridePhase = 0;
     let camYaw = Math.PI;
@@ -743,6 +754,9 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         walkEntrySmoothUntil = performance.now() + 900;
       } else {
         walkInteractions.reset();
+        airTime = 0;
+        hasAirJump = false;
+        somersaultTimer = 0;
         emitWalkUi(null, null);
         lookDragging = false;
         lookPointerId = null;
@@ -796,7 +810,9 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       }
       if (e.code === 'Space' && walkModeRef.current) {
         e.preventDefault();
-        walkInputRef.current.jumpBufferedUntil = performance.now() + 150;
+        if (!e.repeat) {
+          walkInputRef.current.jumpBufferedUntil = performance.now() + 160;
+        }
       }
       if (e.code === 'KeyE' && walkModeRef.current && !e.repeat) {
         walkInputRef.current.actionTrigger += 1;
@@ -1036,7 +1052,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         let moveDirZ = 0;
         let groundY = getSupportHeightAt(playerPos.x, playerPos.z, playerPos.y, collisionWorld);
 
-        if (!walkInteractions.isDriving()) {
+        if (!walkInteractions.isDriving() && !walkInteractions.isHijacking()) {
           const fwdX = Math.sin(camYaw);
           const fwdZ = Math.cos(camYaw);
           const rightX = -fwdZ;
@@ -1052,10 +1068,14 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
             moveDirZ /= dLen;
           }
 
+          if (somersaultTimer > 0) {
+            somersaultTimer = Math.max(0, somersaultTimer - dt);
+          }
+
           const topSpeed = isSprinting ? 12.8 : 6.4;
           const targetVx = moveDirX * topSpeed * inputMag;
           const targetVz = moveDirZ * topSpeed * inputMag;
-          const accelLambda = inputMag > 0.05 ? 16 : 14;
+          const accelLambda = somersaultTimer > 0 ? 1.8 : inputMag > 0.05 ? 16 : 14;
           velX = THREE.MathUtils.damp(velX, targetVx, accelLambda, dt);
           velZ = THREE.MathUtils.damp(velZ, targetVz, accelLambda, dt);
 
@@ -1068,15 +1088,37 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
           groundY = getSupportHeightAt(playerPos.x, playerPos.z, playerPos.y, collisionWorld);
           if (grounded) {
             coyoteTimer = 0.1;
+            airTime = 0;
+            hasAirJump = walkInteractions.isDoubleJumpUnlocked();
           } else {
             coyoteTimer = Math.max(0, coyoteTimer - dt);
+            airTime += dt;
           }
 
           if (wi.jumpBufferedUntil > nowMs && coyoteTimer > 0) {
             verticalVel = 9.5;
             grounded = false;
             coyoteTimer = 0;
+            airTime = 0;
+            hasAirJump = walkInteractions.isDoubleJumpUnlocked();
             wi.jumpBufferedUntil = 0;
+          } else if (
+            wi.jumpBufferedUntil > nowMs &&
+            !grounded &&
+            airTime > 0.11 &&
+            walkInteractions.isDoubleJumpUnlocked() &&
+            hasAirJump
+          ) {
+            // Double-Jump Somersault Boost (กระโดดครั้งที่ 2 หมุนตัวไปข้างหน้า สูงและไกลกว่าเดิม)
+            wi.jumpBufferedUntil = 0;
+            hasAirJump = false;
+            verticalVel = 13.8;
+            const boostYaw =
+              moveDirX !== 0 || moveDirZ !== 0 ? Math.atan2(moveDirX, moveDirZ) : playerYaw;
+            velX = Math.sin(boostYaw) * 18.2;
+            velZ = Math.cos(boostYaw) * 18.2;
+            playerYaw = boostYaw;
+            somersaultTimer = SOMERSAULT_DURATION;
           }
 
           verticalVel -= 25.0 * dt;
@@ -1088,6 +1130,8 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
             playerPos.y = groundY;
             verticalVel = 0;
             grounded = true;
+            airTime = 0;
+            somersaultTimer = 0;
           } else if (playerPos.y > groundY + 0.08) {
             grounded = false;
           }
@@ -1097,6 +1141,8 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
           velZ = 0;
           verticalVel = 0;
           grounded = true;
+          airTime = 0;
+          somersaultTimer = 0;
         }
 
         const walkOut = walkInteractions.update(dt, {
@@ -1118,11 +1164,35 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         emitWalkUi(walkOut.prompt, walkOut.banner);
 
         if (walkOut.drivingCar) {
-          playerHandle.group.visible = false;
-          playerHandle.shadowMesh.visible = false;
+          const isMoto = walkOut.drivingType === 'motorcycle';
+          playerHandle.group.visible = isMoto;
+          playerHandle.shadowMesh.visible = isMoto;
           const carInfo = walkInteractions.getCarTransform(_trackPos);
           if (carInfo) {
-            const chaseYaw = Math.atan2(Math.cos(carInfo.yaw), -Math.sin(carInfo.yaw));
+            if (isMoto) {
+              playerHandle.group.position.copy(playerPos);
+              playerHandle.group.rotation.y = playerYaw;
+              playerHandle.shadowMesh.position.set(playerPos.x, playerPos.y + 0.02, playerPos.z);
+              updateExplorerAnimation(
+                playerHandle,
+                {
+                  speedRatio: Math.abs(carInfo.speed) / 18,
+                  sprinting: sprintHeld,
+                  grounded: true,
+                  verticalVel: 0,
+                  airHeight: 0,
+                  landingSquash: 0,
+                  stridePhase: 0,
+                  ridingMoto: true,
+                },
+                dt,
+                elapsed
+              );
+            }
+
+            const chaseYaw = isMoto
+              ? carInfo.yaw
+              : Math.atan2(Math.cos(carInfo.yaw), -Math.sin(carInfo.yaw));
             if (!lookDragging && nowMs - lastManualLookTime > 900 && Math.abs(carInfo.speed) > 0.6) {
               const yawDiff = Math.atan2(
                 Math.sin(chaseYaw - camYaw),
@@ -1130,8 +1200,8 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
               );
               camYaw += yawDiff * (1 - Math.exp(-3.4 * dt));
             }
-            _targetGoal.set(_trackPos.x, _trackPos.y + 1.55, _trackPos.z);
-            const activeDist = Math.max(camDist, 10.8);
+            _targetGoal.set(_trackPos.x, _trackPos.y + (isMoto ? 1.35 : 1.55), _trackPos.z);
+            const activeDist = Math.max(camDist, isMoto ? 8.2 : 10.8);
             const horizCamDist = Math.cos(camPitch) * activeDist;
             const vertCamOffset = Math.sin(camPitch) * activeDist;
             _camGoal.set(
@@ -1158,7 +1228,12 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
           playerHandle.shadowMesh.visible = true;
 
           const horizSpeed = walkOut.seated ? 0 : Math.hypot(velX, velZ);
-          if (!walkOut.seated && inputMag > 0.08 && (moveDirX !== 0 || moveDirZ !== 0)) {
+          if (
+            walkOut.jumpKickProgress <= 0 &&
+            !walkOut.seated &&
+            inputMag > 0.08 &&
+            (moveDirX !== 0 || moveDirZ !== 0)
+          ) {
             const targetYaw = Math.atan2(moveDirX, moveDirZ);
             const yawDiff = Math.atan2(
               Math.sin(targetYaw - playerYaw),
@@ -1194,6 +1269,9 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
               stridePhase,
               seated: walkOut.seated,
               kickProgress: walkOut.kickProgress,
+              jumpKickProgress: walkOut.jumpKickProgress,
+              somersaultProgress:
+                somersaultTimer > 0 ? 1 - somersaultTimer / SOMERSAULT_DURATION : 0,
               holdingBall: walkOut.holdingBall,
             },
             dt,
@@ -1277,6 +1355,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       const activeCarCount = isLateNight ? Math.min(3, animHandles.cars.length) : animHandles.cars.length;
       for (let i = 0; i < activeCarCount; i++) {
         const car = animHandles.cars[i];
+        if (car.hijacked) continue;
         if (car.axis === 'x') {
           car.mesh.position.x += car.speed * car.dir * dt;
           if (car.dir === 1 && car.mesh.position.x > car.max) car.mesh.position.x = car.min;
@@ -1366,12 +1445,55 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
           b.mesh.rotation.z += dt * 5.2;
         }
 
-        // Active Sports Players (Football, Basketball, Volleyball)
+        // Active Sports Players (Football, Basketball, Volleyball) — patrol normally, chase & steal when player plays!
         for (let i = 0; i < animHandles.sportPlayers.length; i++) {
           const p = animHandles.sportPlayers[i];
-          const px = p.homePos.x + Math.sin(elapsed * p.speed + p.phase) * p.moveAmpX;
-          const pz = p.homePos.z + Math.cos(elapsed * p.speed * 0.85 + p.phase * 1.3) * p.moveAmpZ;
-          const stride = p.speed > 0.1 ? Math.abs(Math.sin(elapsed * 8.5 + p.phase)) * 0.08 : 0;
+          const patrolX = p.homePos.x + Math.sin(elapsed * p.speed + p.phase) * p.moveAmpX;
+          const patrolZ = p.homePos.z + Math.cos(elapsed * p.speed * 0.85 + p.phase * 1.3) * p.moveAmpZ;
+          const trackedBall = p.faceTarget ? ballByMesh.get(p.faceTarget) : undefined;
+          const chasing = Boolean(p.sport && trackedBall?.manualControl && p.activePos && p.bounds);
+
+          let px = patrolX;
+          let pz = patrolZ;
+          if (chasing && p.activePos && p.bounds && p.faceTarget) {
+            let goalX = patrolX;
+            let goalZ = patrolZ;
+            if (p.pose === 'gk') {
+              goalX = p.homePos.x;
+              goalZ = THREE.MathUtils.clamp(p.faceTarget.position.z, -2.5, 2.5);
+            } else {
+              goalX = THREE.MathUtils.clamp(
+                p.faceTarget.position.x + Math.cos(p.phase * 2.7) * 0.4,
+                p.bounds.minX,
+                p.bounds.maxX
+              );
+              goalZ = THREE.MathUtils.clamp(
+                p.faceTarget.position.z + Math.sin(p.phase * 3.1) * 0.4,
+                p.bounds.minZ,
+                p.bounds.maxZ
+              );
+            }
+            const dx = goalX - p.activePos.x;
+            const dz = goalZ - p.activePos.z;
+            const dist = Math.hypot(dx, dz);
+            const chaseSpeed = p.sport === 'football' ? 7.6 : 6.2;
+            const step = chaseSpeed * dt;
+            if (dist > 0.05) {
+              const s = Math.min(1, step / dist);
+              p.activePos.x += dx * s;
+              p.activePos.z += dz * s;
+            }
+            px = p.activePos.x;
+            pz = p.activePos.z;
+          } else if (p.activePos) {
+            p.activePos.x = THREE.MathUtils.damp(p.activePos.x, patrolX, 5.0, dt);
+            p.activePos.z = THREE.MathUtils.damp(p.activePos.z, patrolZ, 5.0, dt);
+            px = p.activePos.x;
+            pz = p.activePos.z;
+          }
+
+          const strideFreq = chasing ? 13.5 : 8.5;
+          const stride = p.speed > 0.1 || chasing ? Math.abs(Math.sin(elapsed * strideFreq + p.phase)) * 0.08 : 0;
           const jumpWave = p.jumpAmp > 0 ? Math.max(0, Math.sin(elapsed * p.jumpSpeed + p.phase)) : 0;
           const jump = p.jumpAmp > 0 ? Math.pow(jumpWave, 6) * p.jumpAmp : 0;
 
@@ -1380,9 +1502,9 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
             p.mesh.rotation.y = Math.atan2(p.faceTarget.position.x - px, p.faceTarget.position.z - pz);
           }
 
-          const swing = Math.sin(elapsed * 8.5 + p.phase);
-          p.legL.rotation.x = -swing * 0.42;
-          p.legR.rotation.x = swing * 0.42;
+          const swing = Math.sin(elapsed * strideFreq + p.phase);
+          p.legL.rotation.x = -swing * (chasing ? 0.65 : 0.42);
+          p.legR.rotation.x = swing * (chasing ? 0.65 : 0.42);
 
           if (p.pose === 'gk') {
             p.armL.rotation.set(-0.3, 0, 0.72 + Math.sin(elapsed * 5 + p.phase) * 0.15);
@@ -1396,14 +1518,15 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
             p.armL.rotation.set(reach, 0, 0.2);
             p.armR.rotation.set(reach - 0.2, 0, -0.2);
           } else {
-            p.armL.rotation.set(swing * 0.55, 0, 0);
-            p.armR.rotation.set(-swing * 0.55, 0, 0);
+            p.armL.rotation.set(swing * (chasing ? 0.75 : 0.55), 0, 0);
+            p.armR.rotation.set(-swing * (chasing ? 0.75 : 0.55), 0, 0);
           }
         }
 
         // Cars pulling into West-wall garage bay (drive in -> pause parked -> reverse out)
         for (let i = 0; i < animHandles.parkingCars.length; i++) {
           const pc = animHandles.parkingCars[i];
+          if (pc.hijacked) continue;
           const cycle = (elapsed + pc.phase) % pc.cycleSec;
           const half = pc.cycleSec * 0.5;
           let u = 0;
@@ -1425,6 +1548,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         // Motorcycles riding from main road through Gate 2 into motorcycle garage
         for (let i = 0; i < animHandles.motorcycleMovers.length; i++) {
           const mc = animHandles.motorcycleMovers[i];
+          if (mc.hijacked) continue;
           const cycle = (elapsed + mc.phase) % mc.cycleSec;
           const rideWindow = mc.cycleSec * 0.78;
           const raw = cycle < rideWindow ? cycle / rideWindow : 1;
@@ -1580,6 +1704,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       controls.dispose();
       playerHandle.dispose();
+      ejectedNpc.dispose();
       mats.disposeAll();
       envTex.dispose();
       renderer.dispose();

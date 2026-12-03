@@ -69,7 +69,6 @@ const SOLID_BUILDING_IDS = new Set<string>([
   'teacher-housing',
   'teacher-housing-garage',
   'table-tennis-hall',
-  'industrial-building',
   'home-econ',
   'restrooms',
   'restrooms-lgbt',
@@ -264,9 +263,9 @@ export function resolvePlayerCollisions(
   radius: number,
   world: CampusCollisionWorld
 ) {
-  // Clamp to playable outer world bounds
-  pos.x = THREE.MathUtils.clamp(pos.x, -112, 212);
-  pos.z = THREE.MathUtils.clamp(pos.z, -114, 108);
+  // Expanded outer playable bounds so cars/motorcycles & explorer can freely drive outside school gates
+  pos.x = THREE.MathUtils.clamp(pos.x, -245, 245);
+  pos.z = THREE.MathUtils.clamp(pos.z, -245, 245);
 
   const feetCheck = pos.y + 0.35; // Allows stepping smoothly onto stairs/floors slightly below feet
   const headCheck = pos.y + 1.55;

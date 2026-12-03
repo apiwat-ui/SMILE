@@ -288,29 +288,7 @@ function buildStandardClassroom(
   }
 }
 
-// Helper: Add an internal multi-flight staircase spanning across floors
-function addInternalStairwell(
-  batch: InteriorBatch,
-  mats: CampusMaterials,
-  cx: number,
-  floors: number,
-  floorHeight: number,
-  depth: number
-) {
-  const stairW = 2.1;
-  for (let f = 0; f < floors - 1; f++) {
-    const baseY = 0.5 + f * floorHeight + 0.24;
-    const steps = 8;
-    for (let s = 0; s < steps; s++) {
-      const sy = baseY + ((s + 0.5) / steps) * floorHeight;
-      const sz = depth * 0.28 - (s / steps) * (depth * 0.56);
-      batch.addBox('stairConcrete', mats.wallConcrete, cx, sy, sz, stairW, 0.18, 0.44);
-    }
-    // Handrail along stairs
-    batch.addBox('steelBlue', mats.steelBlue, cx - stairW / 2 + 0.08, baseY + floorHeight * 0.62, 0, 0.08, 0.12, depth * 0.62, 0, 0.58);
-    batch.addBox('steelBlue', mats.steelBlue, cx + stairW / 2 - 0.08, baseY + floorHeight * 0.62, 0, 0.08, 0.12, depth * 0.62, 0, 0.58);
-  }
-}
+// Stairwells for Buildings 1-6 are generated with real walkable floor cutouts & switchback ramps in builders.ts
 
 // =========================================================================
 // 1. อาคารเรียน 1 (3 ชั้น)
@@ -326,78 +304,78 @@ export function buildBuilding1Interior(
   const fh = 3.1;
 
   // --- ชั้น 1 (f = 0, floorY = 0.74): 5 Administrative Rooms Left -> Right ---
+  // --- ชั้น 1 (f = 0, floorY = 0.74): 5 Administrative Rooms (x = -14 .. +14, 5.6m each) + Left/Right Stairwells ---
   const y1 = 0.5 + 0.24;
-  const bayW1 = w / 5; // 6.8m per bay
-  for (let i = 1; i < 5; i++) {
-    addPartition(batch, mats, -w / 2 + i * bayW1, y1, d, fh - 0.3);
+  const roomSpan1 = 28; // -14 .. +14 (leaves -17..-14 & +14..+17 for unobstructed internal stairs)
+  const bayW1 = roomSpan1 / 5; // 5.6m per bay
+  for (let i = 0; i <= 5; i++) {
+    addPartition(batch, mats, -roomSpan1 / 2 + i * bayW1, y1, d, fh - 0.3);
   }
 
   // Room 1 (ซ้ายสุด): ห้องผู้อำนวยการโรงเรียน (ไม่มีคน)
-  const r1x = -w / 2 + bayW1 * 0.5;
-  batch.addBox('woodDesk', mats.wallWoodDark, r1x, y1 + 0.72, -0.2, 2.2, 0.1, 0.95);
-  batch.addBox('woodDesk', mats.wallWoodDark, r1x - 0.85, y1 + 0.36, -0.2, 0.5, 0.7, 0.9);
-  batch.addBox('woodDesk', mats.wallWoodDark, r1x + 0.85, y1 + 0.36, -0.2, 0.5, 0.7, 0.9);
-  batch.addBox('pcMonitor', mats.pcMonitorMat, r1x + 0.4, y1 + 1.0, -0.3, 0.52, 0.34, 0.08);
-  // Red/gold Thai flag & portrait behind Director desk
-  batch.addBox('goldTrim', mats.goldTrim, r1x - 1.5, y1 + 1.15, -3.5, 0.12, 2.1, 0.12);
-  batch.addBox('bezelBlack', mats.wallMatteBlack, r1x, y1 + 1.85, -d / 2 + 0.32, 2.2, 1.0, 0.1);
+  const r1x = -roomSpan1 / 2 + bayW1 * 0.5;
+  batch.addBox('woodDesk', mats.wallWoodDark, r1x, y1 + 0.72, -0.2, 2.0, 0.1, 0.9);
+  batch.addBox('woodDesk', mats.wallWoodDark, r1x - 0.75, y1 + 0.36, -0.2, 0.46, 0.7, 0.85);
+  batch.addBox('woodDesk', mats.wallWoodDark, r1x + 0.75, y1 + 0.36, -0.2, 0.46, 0.7, 0.85);
+  batch.addBox('pcMonitor', mats.pcMonitorMat, r1x + 0.35, y1 + 1.0, -0.3, 0.5, 0.34, 0.08);
+  batch.addBox('goldTrim', mats.goldTrim, r1x - 1.35, y1 + 1.15, -3.5, 0.12, 2.1, 0.12);
+  batch.addBox('bezelBlack', mats.wallMatteBlack, r1x, y1 + 1.85, -d / 2 + 0.32, 2.0, 1.0, 0.1);
 
   // Room 2: ห้องบริหารทั่วไป (โต๊ะ 5 ตัว ไม่มีคน)
-  const r2x = -w / 2 + bayW1 * 1.5;
+  const r2x = -roomSpan1 / 2 + bayW1 * 1.5;
   const r2Coords: [number, number][] = [
-    [-1.7, -1.6], [0, -1.6], [1.7, -1.6],
-    [-1.0, 1.1], [1.0, 1.1],
+    [-1.4, -1.6], [0, -1.6], [1.4, -1.6],
+    [-0.85, 1.1], [0.85, 1.1],
   ];
   r2Coords.forEach(([ox, oz]) => {
     addOfficeDesk(batch, mats, r2x + ox, y1, oz, 0, true);
   });
 
   // Room 3: ห้องบริหารงบประมาณ (โต๊ะทำงาน 8 ตัว ไม่มีคน)
-  const r3x = -w / 2 + bayW1 * 2.5;
+  const r3x = -roomSpan1 / 2 + bayW1 * 2.5;
   for (let row = 0; row < 2; row++) {
     for (let col = 0; col < 4; col++) {
-      const ox = -2.1 + col * 1.4;
+      const ox = -1.72 + col * 1.15;
       const oz = -1.6 + row * 2.5;
       addOfficeDesk(batch, mats, r3x + ox, y1, oz, 0, true, mats.steelBlue);
     }
   }
 
   // Room 4: ห้องบริหารงานบุคคล (โต๊ะทำงาน 5 ตัว ไม่มีคน)
-  const r4x = -w / 2 + bayW1 * 3.5;
+  const r4x = -roomSpan1 / 2 + bayW1 * 3.5;
   const r4Coords: [number, number][] = [
-    [-1.7, -1.5], [0, -1.5], [1.7, -1.5],
-    [-1.0, 1.1], [1.0, 1.1],
+    [-1.4, -1.5], [0, -1.5], [1.4, -1.5],
+    [-0.85, 1.1], [0.85, 1.1],
   ];
   r4Coords.forEach(([ox, oz]) => {
     addOfficeDesk(batch, mats, r4x + ox, y1, oz, 0, true);
   });
 
   // Room 5 (ขวาสุด): ห้องบริหารวิชาการ (โต๊ะทำงาน 8 ตัว ไม่มีคน)
-  const r5x = -w / 2 + bayW1 * 4.5;
+  const r5x = -roomSpan1 / 2 + bayW1 * 4.5;
   for (let row = 0; row < 2; row++) {
     for (let col = 0; col < 4; col++) {
-      const ox = -2.1 + col * 1.4;
+      const ox = -1.72 + col * 1.15;
       const oz = -1.6 + row * 2.5;
       addOfficeDesk(batch, mats, r5x + ox, y1, oz, 0, true);
     }
   }
 
-  // --- ชั้น 2 (f = 1): ตรงกลางเป็นห้องหมวดภาษาไทย (โต๊ะครู 10 ตัว + ครูนั่งทำงาน), ซ้าย-ขวาเป็นห้องเรียนภาษาไทย (โต๊ะเรียน+ทีวี+ครูสอน) ---
+  // --- ชั้น 2 (f = 1): ตรงกลางเป็นห้องหมวดภาษาไทย, ซ้าย-ขวาเป็นห้องเรียนภาษาไทย ---
   const y2 = 0.5 + fh + 0.24;
-  // Layout: 5 bays (Left 2 Thai classrooms, Center Thai Dept 10 desks, Right 2 Thai classrooms)
-  const bayW2 = w / 5; // 6.8m
-  for (let i = 1; i < 5; i++) {
-    addPartition(batch, mats, -w / 2 + i * bayW2, y2, d, fh - 0.3);
+  const bayW2 = roomSpan1 / 5; // 5.6m
+  for (let i = 0; i <= 5; i++) {
+    addPartition(batch, mats, -roomSpan1 / 2 + i * bayW2, y2, d, fh - 0.3);
   }
   for (const bayIdx of [0, 1, 3, 4]) {
-    const cx = -w / 2 + (bayIdx + 0.5) * bayW2;
-    buildStandardClassroom(batch, mats, cx, y2, bayW2 - 0.4, d, { withStudents: false, cols: 3, rows: 2 });
+    const cx = -roomSpan1 / 2 + (bayIdx + 0.5) * bayW2;
+    buildStandardClassroom(batch, mats, cx, y2, bayW2 - 0.35, d, { withStudents: false, cols: 3, rows: 2 });
   }
-  // Center bay (bayIdx = 2): ห้องหมวดภาษาไทย (โต๊ะครู 10 ตัว ไม่มีคน)
+  // Center bay (bayIdx = 2): ห้องหมวดภาษาไทย (โต๊ะครู 8 ตัว ไม่มีคน)
   const thaiDeptX = 0;
   for (let row = 0; row < 2; row++) {
-    for (let col = 0; col < 5; col++) {
-      const ox = -2.4 + col * 1.2;
+    for (let col = 0; col < 4; col++) {
+      const ox = -1.72 + col * 1.15;
       const oz = -1.7 + row * 2.6;
       addOfficeDesk(batch, mats, thaiDeptX + ox, y2, oz, 0, true, mats.wallPeachBrick);
     }
@@ -405,19 +383,19 @@ export function buildBuilding1Interior(
 
   // --- ชั้น 3 (f = 2): ห้องเรียนภาษาไทย 5 ห้อง (มีโต๊ะเรียน + ทีวีทุกห้อง ไม่มีคน) ---
   const y3 = 0.5 + fh * 2 + 0.24;
-  for (let i = 1; i < 5; i++) {
-    addPartition(batch, mats, -w / 2 + i * bayW2, y3, d, fh - 0.3);
+  for (let i = 0; i <= 5; i++) {
+    addPartition(batch, mats, -roomSpan1 / 2 + i * bayW2, y3, d, fh - 0.3);
   }
   for (let bayIdx = 0; bayIdx < 5; bayIdx++) {
-    const cx = -w / 2 + (bayIdx + 0.5) * bayW2;
-    buildStandardClassroom(batch, mats, cx, y3, bayW2 - 0.4, d, { withStudents: false, cols: 3, rows: 2 });
+    const cx = -roomSpan1 / 2 + (bayIdx + 0.5) * bayW2;
+    buildStandardClassroom(batch, mats, cx, y3, bayW2 - 0.35, d, { withStudents: false, cols: 3, rows: 2 });
   }
 
   batch.flushInto(buildingGroup);
 }
 
 // =========================================================================
-// 2. อาคารเรียน 2 (ไม้ 2 ชั้น + ห้องนาฏศิลป์ + ห้องศิลปะใต้ห้องนาฏศิลป์ + ห้องดนตรีไทย 1)
+// 2. อาคารเรียน 2 (ไม้ 2 ชั้น + บันไดในอาคารซ้าย-ขวา + ห้องนาฏศิลป์ + ห้องศิลปะ + ห้องดนตรีไทย 1)
 // =========================================================================
 export function buildBuilding2Interior(
   buildingGroup: THREE.Group,
@@ -425,26 +403,31 @@ export function buildBuilding2Interior(
   handles: InteriorHandles
 ) {
   const batch = new InteriorBatch();
-  const w = 34;
   const d = 8.5;
   const fh = 3.2;
 
-  // Left 4 bays (x = -17 .. +9.2, width = 26.2m -> 6.55m each)
-  const leftW = 26.2;
-  const bayW = leftW / 4; // 6.55m
+  // Classrooms span x = -14.0 .. +6.4 (20.4m, 4 bays of 5.1m)
+  // Left stairwell sits at -17.0 .. -14.0 (sx = -15.5)
+  // Right stairwell sits at +6.4 .. +9.2 (sx = +7.8) connecting to Dance & Music wing!
+  const classStartX = -14.0;
+  const bayW = 5.1;
   const y1 = 0.5 + 0.24;
   const y2 = 0.5 + fh + 0.24;
 
-  for (let i = 1; i <= 4; i++) {
-    addPartition(batch, mats, -w / 2 + i * bayW, y1, d, fh - 0.3);
-    addPartition(batch, mats, -w / 2 + i * bayW, y2, d, fh - 0.3);
+  for (let i = 0; i <= 4; i++) {
+    addPartition(batch, mats, classStartX + i * bayW, y1, d, fh - 0.3);
+    addPartition(batch, mats, classStartX + i * bayW, y2, d, fh - 0.3);
   }
+  // Partition separating Right Stairwell (x=+6.4..+9.2) from Right Wing (+9.2..+17)
+  // Leave rear mid-landing doorway (z = -4.0 .. -2.3) open on Floor 1 so stair mid-landing connects directly into Dance Room!
+  batch.addBox('partWall', mats.wallCream, 9.2, y1 + (fh - 0.3) / 2, 0.7, 0.14, fh - 0.3, 5.4);
+  addPartition(batch, mats, 9.2, y2, d, fh - 0.3);
 
   // Floor 1 & Floor 2: 4 classrooms per floor (table + TV + students)
   for (let bay = 0; bay < 4; bay++) {
-    const cx = -w / 2 + (bay + 0.5) * bayW;
-    buildStandardClassroom(batch, mats, cx, y1, bayW - 0.4, d, { withStudents: true, cols: 3, rows: 2 });
-    buildStandardClassroom(batch, mats, cx, y2, bayW - 0.4, d, { withStudents: true, cols: 3, rows: 2 });
+    const cx = classStartX + (bay + 0.5) * bayW;
+    buildStandardClassroom(batch, mats, cx, y1, bayW - 0.35, d, { withStudents: true, cols: 2, rows: 2 });
+    buildStandardClassroom(batch, mats, cx, y2, bayW - 0.35, d, { withStudents: true, cols: 2, rows: 2 });
   }
 
   // --- Right-End Stack (x = +9.4 .. +16.8, cx = +13.1, width = 7.4m) ---
@@ -452,12 +435,13 @@ export function buildBuilding2Interior(
   // Ground-level: ห้องศิลปะ (ใต้ห้องนาฏศิลป์!) y = 0.24 .. 2.30
   const artY = 0.24;
   batch.addBox('artFloor', mats.plazaTile, rx, artY - 0.06, 0, 7.2, 0.14, d - 0.3);
-  batch.addBox('artGlassF', mats.buildingShowcaseGlass, rx, artY + 1.0, d / 2 - 0.12, 6.8, 1.9, 0.1);
+  // Split front art glass wall around central x=13.1 doorway so explorer can walk inside cleanly
+  batch.addBox('artGlassF', mats.buildingShowcaseGlass, rx - 2.1, artY + 1.0, d / 2 - 0.12, 2.5, 1.9, 0.1);
+  batch.addBox('artGlassF', mats.buildingShowcaseGlass, rx + 2.1, artY + 1.0, d / 2 - 0.12, 2.5, 1.9, 0.1);
   // Easels + colorful canvases + kids painting
   const canvasColors = [0xf43f5e, 0x3b82f6, 0xfacc15, 0x10b981];
   for (let k = 0; k < 3; k++) {
     const ex = rx - 2.1 + k * 2.1;
-    // Wooden easel + canvas
     batch.addBox('woodDesk', mats.wallWoodDark, ex, artY + 0.72, -1.0, 0.65, 1.35, 0.18, 0, -0.18);
     batch.addBox('artCanvas_' + k, mats.getColorMat(canvasColors[k]), ex, artY + 0.98, -0.85, 0.56, 0.48, 0.06, 0, -0.18);
     const youngArtist = createAnimatedPerson(mats, {
@@ -471,7 +455,6 @@ export function buildBuilding2Interior(
     buildingGroup.add(youngArtist.group);
     handles.indoorActors.push({ group: youngArtist.group, torso: youngArtist.torso, armL: youngArtist.armL, armR: youngArtist.armR, phase: k * 1.1, mode: 'paint' });
   }
-  // Art supply table
   batch.addBox('woodDesk', mats.wallWoodDark, rx, artY + 0.55, 2.0, 2.8, 0.08, 0.9);
   batch.addBox('paintJar', mats.heartRed, rx - 0.6, artY + 0.7, 2.0, 0.2, 0.22, 0.2);
   batch.addBox('paintJar2', mats.steelBlue, rx + 0.2, artY + 0.7, 2.0, 0.2, 0.22, 0.2);
@@ -482,7 +465,6 @@ export function buildBuilding2Interior(
   batch.addBox('mirrorWall', mats.mirrorGlassMat, rx, danceY + 1.05, -d / 2 + 0.35, 6.6, 1.75, 0.12);
   batch.addBox('danceMat', mats.roofOrangeTile, rx, danceY + 0.03, 0.3, 6.4, 0.04, 4.6);
 
-  // Dance teacher + 3 students rehearsing Thai classical dance
   const danceTeacher = createAnimatedPerson(mats, { shirtHex: 0xfde047, pantsHex: 0x7c2d12, seated: false, scale: 0.92, crownGold: true });
   danceTeacher.group.position.set(rx, danceY, -1.6);
   buildingGroup.add(danceTeacher.group);
@@ -506,7 +488,6 @@ export function buildBuilding2Interior(
   const musicY = 4.8;
   batch.addBox('musicSlab', mats.wallWoodDark, rx, musicY - 0.1, 0, 7.5, 0.2, d - 0.2);
   batch.addBox('musicMat', mats.roofRedSala, rx, musicY + 0.03, 0.2, 6.2, 0.04, 4.4);
-  // Ranad Ek + Khong Wong + Drum + animated Thai musicians
   batch.addBox('woodDesk', mats.wallWoodDark, rx - 1.6, musicY + 0.3, 0.4, 1.5, 0.42, 0.52);
   batch.addBox('goldTrim', mats.goldTrim, rx + 0.5, musicY + 0.34, 0.4, 1.25, 0.45, 1.15);
   batch.addBox('drumRed', mats.wallDarkBrick, rx + 2.2, musicY + 0.45, 0.4, 0.6, 0.82, 0.6);
@@ -525,7 +506,7 @@ export function buildBuilding2Interior(
 }
 
 // =========================================================================
-// 3. อาคารเรียน 3 (3 ชั้น สังคมศึกษา)
+// 3. อาคารเรียน 3 (3 ชั้น สังคมศึกษา — ห้องอยู่ x=-13..+13, บันไดในตัวอาคารซ้าย-ขวา)
 // =========================================================================
 export function buildBuilding3Interior(
   buildingGroup: THREE.Group,
@@ -533,64 +514,57 @@ export function buildBuilding3Interior(
   handles: InteriorHandles
 ) {
   const batch = new InteriorBatch();
-  const w = 32;
   const d = 8.5;
   const fh = 3.1;
 
-  // --- ชั้น 1: ซ้ายสุด ห้องหมวดสังคมศึกษา -> ถัดมา ห้องธรรมะ -> ถัดมา ห้องโบราณสถาน ---
+  // --- ชั้น 1: ซ้ายสุด ห้องหมวดสังคมศึกษา -> ถัดมา ห้องธรรมะ -> ถัดมา ห้องโบราณสถาน -> ห้องนิทรรศการ ---
   const y1 = 0.5 + 0.24;
-  // Divide into 4 crisp zones across 32m:
-  // Bay 0 (x=-16..-6.5, cx=-11.25): ห้องหมวดสังคมศึกษา (Social Studies Dept)
-  // Bay 1 (x=-6.5..+2.5, cx=-2.0): ห้องธรรมะ (Dharma Room)
-  // Bay 2 (x=+2.5..+11.5, cx=+7.0): ห้องโบราณสถาน (Ancient Heritage Museum)
-  // Bay 3 (x=+11.5..+16, cx=+13.75): Social Studies Activity/Display Lounge
-  addPartition(batch, mats, -6.5, y1, d, fh - 0.3);
-  addPartition(batch, mats, 2.5, y1, d, fh - 0.3);
-  addPartition(batch, mats, 11.5, y1, d, fh - 0.3);
+  for (const sx of [-13.0, -5.5, 2.0, 9.5, 13.0]) {
+    addPartition(batch, mats, sx, y1, d, fh - 0.3);
+  }
 
-  // ห้องหมวดสังคมศึกษา (ไม่มีคน)
+  // ห้องหมวดสังคมศึกษา (-13 .. -5.5)
   for (let row = 0; row < 2; row++) {
     for (let col = 0; col < 3; col++) {
-      const dx = -14.2 + col * 2.5;
+      const dx = -11.5 + col * 2.2;
       const dz = -1.5 + row * 2.4;
       addOfficeDesk(batch, mats, dx, y1, dz, 0, true);
     }
   }
 
-  // ห้องธรรมะ (Dharma Room: golden Buddha altar, red/cream mat, Dharma mural, meditation mats)
-  batch.addBox('dharmaWall', mats.dharmaWallMat, -2.0, y1 + 1.5, -d / 2 + 0.35, 4.6, 2.1, 0.1);
-  batch.addBox('altarGold', mats.goldTrim, -2.0, y1 + 0.55, -2.4, 2.4, 0.95, 1.1);
-  batch.addSphere('buddhaGold', mats.goldTrim, -2.0, y1 + 1.45, -2.4, 0.48, 1.3);
-  batch.addBox('dharmaCarpet', mats.roofRedSala, -2.0, y1 + 0.04, 0.7, 6.5, 0.06, 4.0);
-  for (const mx of [-4.2, -2.0, 0.2]) {
-    batch.addBox('cushionWhite', mats.wallWhite, mx, y1 + 0.12, 0.8, 1.1, 0.12, 0.9);
+  // ห้องธรรมะ (-5.5 .. +2.0, cx = -1.75)
+  batch.addBox('dharmaWall', mats.dharmaWallMat, -1.75, y1 + 1.5, -d / 2 + 0.35, 4.4, 2.1, 0.1);
+  batch.addBox('altarGold', mats.goldTrim, -1.75, y1 + 0.55, -2.4, 2.3, 0.95, 1.1);
+  batch.addSphere('buddhaGold', mats.goldTrim, -1.75, y1 + 1.45, -2.4, 0.48, 1.3);
+  batch.addBox('dharmaCarpet', mats.roofRedSala, -1.75, y1 + 0.04, 0.7, 5.8, 0.06, 4.0);
+  for (const mx of [-3.7, -1.75, 0.2]) {
+    batch.addBox('cushionWhite', mats.wallWhite, mx, y1 + 0.12, 0.8, 1.05, 0.12, 0.9);
   }
 
-  // ห้องโบราณสถาน (Ancient Site / Historical Artifacts Room: Khmer prasat miniature & artifact display cases)
-  batch.addBox('ancientWall', mats.ancientSiteWallMat, 7.0, y1 + 1.5, -d / 2 + 0.35, 4.6, 2.1, 0.1);
-  // Central Phanom Rung sandstone scale replica on museum plinth
-  batch.addBox('museumPlinth', mats.wallWhite, 7.0, y1 + 0.45, 0.2, 2.6, 0.85, 2.0);
-  batch.addBox('khmerBrick', mats.wallKhmerBrick, 7.0, y1 + 1.1, 0.2, 1.5, 0.55, 1.2);
-  batch.addBox('khmerTower', mats.wallKhmerBrick, 7.0, y1 + 1.65, 0.2, 0.65, 0.75, 0.65);
-  // Side artifact pedestals
-  for (const ax of [4.2, 9.8]) {
-    batch.addBox('museumPlinth', mats.wallWhite, ax, y1 + 0.55, 0.5, 1.1, 1.0, 1.1);
-    batch.addBox('goldTrim', mats.goldTrim, ax, y1 + 1.25, 0.5, 0.42, 0.45, 0.42);
+  // ห้องโบราณสถาน (+2.0 .. +9.5, cx = +5.75)
+  batch.addBox('ancientWall', mats.ancientSiteWallMat, 5.75, y1 + 1.5, -d / 2 + 0.35, 4.4, 2.1, 0.1);
+  batch.addBox('museumPlinth', mats.wallWhite, 5.75, y1 + 0.45, 0.2, 2.4, 0.85, 2.0);
+  batch.addBox('khmerBrick', mats.wallKhmerBrick, 5.75, y1 + 1.1, 0.2, 1.4, 0.55, 1.2);
+  batch.addBox('khmerTower', mats.wallKhmerBrick, 5.75, y1 + 1.65, 0.2, 0.65, 0.75, 0.65);
+  for (const ax of [3.45, 8.05]) {
+    batch.addBox('museumPlinth', mats.wallWhite, ax, y1 + 0.55, 0.5, 1.0, 1.0, 1.0);
+    batch.addBox('goldTrim', mats.goldTrim, ax, y1 + 1.25, 0.5, 0.4, 0.45, 0.4);
   }
 
-  // Bay 3 right lounge
-  addOfficeDesk(batch, mats, 13.75, y1, -0.4, 0, true);
+  // Right lounge (+9.5 .. +13.0)
+  addOfficeDesk(batch, mats, 11.25, y1, -0.4, 0, true);
 
-  // --- ชั้น 2 & ชั้น 3: ห้องเรียน 5 ห้องต่อชั้น (มีโต๊ะเรียน + ทีวีทุกห้อง) ---
-  const bayW = w / 5; // 6.4m
+  // --- ชั้น 2 & ชั้น 3: ห้องเรียน 5 ห้องต่อชั้น (x = -13..+13, bayW = 5.2m) ---
+  const roomSpan = 26.0;
+  const bayW = roomSpan / 5; // 5.2m
   for (const floorIdx of [1, 2]) {
     const fy = 0.5 + floorIdx * fh + 0.24;
-    for (let i = 1; i < 5; i++) {
-      addPartition(batch, mats, -w / 2 + i * bayW, fy, d, fh - 0.3);
+    for (let i = 0; i <= 5; i++) {
+      addPartition(batch, mats, -roomSpan / 2 + i * bayW, fy, d, fh - 0.3);
     }
     for (let bay = 0; bay < 5; bay++) {
-      const cx = -w / 2 + (bay + 0.5) * bayW;
-      buildStandardClassroom(batch, mats, cx, fy, bayW - 0.4, d, { withStudents: false, cols: 3, rows: 2 });
+      const cx = -roomSpan / 2 + (bay + 0.5) * bayW;
+      buildStandardClassroom(batch, mats, cx, fy, bayW - 0.35, d, { withStudents: false, cols: 2, rows: 2 });
     }
   }
 
@@ -598,7 +572,7 @@ export function buildBuilding3Interior(
 }
 
 // =========================================================================
-// 4. อาคารเรียน 4 (3 ชั้น คอมพิวเตอร์)
+// 4. อาคารเรียน 4 (3 ชั้น คอมพิวเตอร์ — ห้องอยู่ x=-18..+18, บันไดในตัวอาคารซ้าย-ขวา)
 // =========================================================================
 export function buildBuilding4Interior(
   buildingGroup: THREE.Group,
@@ -606,44 +580,41 @@ export function buildBuilding4Interior(
   handles: InteriorHandles
 ) {
   const batch = new InteriorBatch();
-  const w = 42;
+  const roomSpan = 36; // -18 .. +18 (leaves -21..-18 & +18..+21 for internal stairs)
   const d = 8.5;
   const fh = 3.1;
 
-  // --- ชั้น 1: ห้องเรียน 5 ห้อง (โต๊ะเรียน+ทีวี) + ห้องขวาสุดเป็นห้องหมวดคณิตศาสตร์ (6 bays) ---
+  // --- ชั้น 1: ห้องเรียน 5 ห้อง + ห้องขวาสุดเป็นห้องหมวดคณิตศาสตร์ (6 bays of 6.0m) ---
   const y1 = 0.5 + 0.24;
-  const bayW1 = w / 6; // 7.0m
-  for (let i = 1; i < 6; i++) {
-    addPartition(batch, mats, -w / 2 + i * bayW1, y1, d, fh - 0.3);
+  const bayW1 = roomSpan / 6; // 6.0m
+  for (let i = 0; i <= 6; i++) {
+    addPartition(batch, mats, -roomSpan / 2 + i * bayW1, y1, d, fh - 0.3);
   }
   for (let bay = 0; bay < 5; bay++) {
-    const cx = -w / 2 + (bay + 0.5) * bayW1;
+    const cx = -roomSpan / 2 + (bay + 0.5) * bayW1;
     buildStandardClassroom(batch, mats, cx, y1, bayW1 - 0.35, d, { withStudents: false, cols: 3, rows: 2 });
   }
-  // Bay 5 (ขวาสุด): ห้องหมวดคณิตศาสตร์
-  const mathX = -w / 2 + 5.5 * bayW1;
+  const mathX = -roomSpan / 2 + 5.5 * bayW1;
   for (let row = 0; row < 2; row++) {
     for (let col = 0; col < 2; col++) {
-      addOfficeDesk(batch, mats, mathX - 1.1 + col * 2.2, y1, -1.4 + row * 2.4, 0, true);
+      addOfficeDesk(batch, mats, mathX - 1.0 + col * 2.0, y1, -1.4 + row * 2.4, 0, true);
     }
   }
-  batch.addBox('chalkboard', mats.chalkboardMat, mathX, y1 + 1.65, -d / 2 + 0.32, 3.4, 1.05, 0.08);
+  batch.addBox('chalkboard', mats.chalkboardMat, mathX, y1 + 1.65, -d / 2 + 0.32, 3.2, 1.05, 0.08);
 
-  // --- ชั้น 2: ห้องซ้ายสุดเป็นห้องหมวดคอมพิวเตอร์ + ห้องเรียนคอมพิวเตอร์ 7 ห้อง (ไม่มีคน) (8 bays total) ---
+  // --- ชั้น 2: ห้องซ้ายสุดเป็นห้องหมวดคอมพิวเตอร์ + ห้องเรียนคอมพิวเตอร์ 7 ห้อง (8 bays of 4.5m) ---
   const y2 = 0.5 + fh + 0.24;
-  const bayW2 = w / 8; // 5.25m
-  for (let i = 1; i < 8; i++) {
-    addPartition(batch, mats, -w / 2 + i * bayW2, y2, d, fh - 0.3);
+  const bayW2 = roomSpan / 8; // 4.5m
+  for (let i = 0; i <= 8; i++) {
+    addPartition(batch, mats, -roomSpan / 2 + i * bayW2, y2, d, fh - 0.3);
   }
-  // Bay 0 (ซ้ายสุด): ห้องหมวดคอมพิวเตอร์
-  const compDeptX = -w / 2 + bayW2 * 0.5;
-  addOfficeDesk(batch, mats, compDeptX - 0.9, y2, -1.2, 0, true, mats.steelBlue);
-  addOfficeDesk(batch, mats, compDeptX + 0.9, y2, -1.2, 0, true, mats.steelBlue);
+  const compDeptX = -roomSpan / 2 + bayW2 * 0.5;
+  addOfficeDesk(batch, mats, compDeptX - 0.8, y2, -1.2, 0, true, mats.steelBlue);
+  addOfficeDesk(batch, mats, compDeptX + 0.8, y2, -1.2, 0, true, mats.steelBlue);
   addOfficeDesk(batch, mats, compDeptX, y2, 1.2, 0, true, mats.steelBlue);
 
-  // Bays 1..7 (7 Computer Labs): glowing PC monitors (ไม่มีคน)
   for (let bay = 1; bay <= 7; bay++) {
-    const cx = -w / 2 + (bay + 0.5) * bayW2;
+    const cx = -roomSpan / 2 + (bay + 0.5) * bayW2;
     buildStandardClassroom(batch, mats, cx, y2, bayW2 - 0.3, d, {
       withPc: true,
       withStudents: false,
@@ -652,14 +623,14 @@ export function buildBuilding4Interior(
     });
   }
 
-  // --- ชั้น 3: ห้องเรียน 5 ห้อง (มีโต๊ะเรียน + ทีวีทุกห้อง) ---
+  // --- ชั้น 3: ห้องเรียน 5 ห้อง (5 bays of 7.2m) ---
   const y3 = 0.5 + fh * 2 + 0.24;
-  const bayW3 = w / 5; // 6.4m
-  for (let i = 1; i < 5; i++) {
-    addPartition(batch, mats, -w / 2 + i * bayW3, y3, d, fh - 0.3);
+  const bayW3 = roomSpan / 5; // 7.2m
+  for (let i = 0; i <= 5; i++) {
+    addPartition(batch, mats, -roomSpan / 2 + i * bayW3, y3, d, fh - 0.3);
   }
   for (let bay = 0; bay < 5; bay++) {
-    const cx = -w / 2 + (bay + 0.5) * bayW3;
+    const cx = -roomSpan / 2 + (bay + 0.5) * bayW3;
     buildStandardClassroom(batch, mats, cx, y3, bayW3 - 0.4, d, { withStudents: false, cols: 3, rows: 2 });
   }
 
@@ -800,9 +771,7 @@ export function buildBuilding6Interior(
   buildingGroup.add(langT.group);
   handles.indoorActors.push({ group: langT.group, torso: langT.torso, armL: langT.armL, armR: langT.armR, phase: 0.5, mode: 'work' });
 
-  // 1) & 6) Two Internal Stairwells rising cleanly from Floor 1 -> Floor 4
-  addInternalStairwell(batch, mats, -8.9, 4, fh, d);
-  addInternalStairwell(batch, mats, 8.7, 4, fh, d);
+  // 1) & 6) Two Internal Stairwells (-8.9 and +8.7) are generated with real walkable floor cutouts & switchback flights in builders.ts
 
   // 2) ห้องประชุมประกันคุณภาพภายใน (QA Conference Room)
   batch.addBox('woodDesk', mats.wallWoodDark, -5.5, y1 + 0.68, 0.2, 2.2, 0.1, 4.4);
