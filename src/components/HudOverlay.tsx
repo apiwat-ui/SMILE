@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Eye,
   EyeOff,
+  Footprints,
   Layers,
   Moon,
   MoonStar,
@@ -33,6 +34,7 @@ interface HudOverlayProps {
   labelMode: LabelMode;
   lightingMode: LightingMode;
   autoPreviewMode: AutoPreviewMode;
+  walkMode: boolean;
   dockCollapsed: boolean;
   musicEnabled: boolean;
   onSelectLocation: (id: string | null) => void;
@@ -41,6 +43,7 @@ interface HudOverlayProps {
   onChangeLighting: (mode: LightingMode) => void;
   onToggleAutoTour: () => void;
   onToggleOrbit360: () => void;
+  onToggleWalkMode: () => void;
   onToggleDock: () => void;
   onToggleMusic: () => void;
   onResetOverview: () => void;
@@ -52,6 +55,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   labelMode,
   lightingMode,
   autoPreviewMode,
+  walkMode,
   dockCollapsed,
   musicEnabled,
   onSelectLocation,
@@ -60,6 +64,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onChangeLighting,
   onToggleAutoTour,
   onToggleOrbit360,
+  onToggleWalkMode,
   onToggleDock,
   onToggleMusic,
   onResetOverview,
@@ -166,6 +171,22 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             <span className="hidden sm:inline">
               {musicEnabled ? 'เสียงเพลง' : 'ปิดเสียง'}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleWalkMode}
+            aria-pressed={walkMode}
+            aria-label={walkMode ? 'ออกจากโหมดเดินสำรวจ' : 'เดินสำรวจด้วยตัวละคร'}
+            title={walkMode ? 'ออกจากโหมดเดิน (Esc)' : 'เดินสำรวจด้วยตัวละคร (WASD)'}
+            className={`flex min-h-[44px] items-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-semibold shadow-[0_14px_38px_rgba(2,6,23,0.45)] transition-colors duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400 sm:px-3.5 ${
+              walkMode
+                ? 'border-amber-400/75 bg-amber-500/25 text-amber-200 hover:bg-amber-500/35 hover:text-white'
+                : 'border-sky-400/40 bg-[#090e1a]/90 text-sky-200 hover:border-sky-300/70 hover:text-white'
+            }`}
+          >
+            <Footprints className={`h-4 w-4 shrink-0 ${walkMode ? 'text-amber-300' : 'text-sky-400'}`} />
+            <span>{walkMode ? 'หยุดเดิน' : 'เดินสำรวจ'}</span>
           </button>
         </div>
 
@@ -341,11 +362,13 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </aside>
         )}
 
-        {/* Collapse / Expand Handle */}
+        {/* Collapse / Expand Handle (hidden on narrow mobile while joystick is shown) */}
         <button
           type="button"
           onClick={onToggleDock}
-          className="pointer-events-auto flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#090e1a]/90 px-3.5 py-1.5 text-xs font-medium text-slate-200 shadow-[0_10px_28px_rgba(2,6,23,0.45)] transition-colors duration-150 hover:border-sky-400/40 hover:text-white whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
+          className={`pointer-events-auto min-h-[38px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#090e1a]/90 px-3.5 py-1.5 text-xs font-medium text-slate-200 shadow-[0_10px_28px_rgba(2,6,23,0.45)] transition-colors duration-150 hover:border-sky-400/40 hover:text-white whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400 ${
+            walkMode && dockCollapsed ? 'hidden md:flex' : 'flex'
+          }`}
         >
           {dockCollapsed ? (
             <>
@@ -410,6 +433,20 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                     <RotateCw className="h-3.5 w-3.5 text-sky-400" />
                   )}
                   <span>{autoPreviewMode === 'orbit360' ? 'หยุด 360°' : 'ภาพรวม 360°'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onToggleWalkMode}
+                  aria-pressed={walkMode}
+                  className={`flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 sm:min-h-[34px] ${
+                    walkMode
+                      ? 'border border-amber-400/65 bg-amber-500/25 text-amber-200'
+                      : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                  }`}
+                >
+                  <Footprints className={`h-3.5 w-3.5 ${walkMode ? 'text-amber-300' : 'text-amber-400'}`} />
+                  <span>{walkMode ? 'หยุดเดิน' : 'เดินสำรวจ'}</span>
                 </button>
               </div>
 

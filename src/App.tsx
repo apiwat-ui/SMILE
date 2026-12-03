@@ -6,11 +6,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CampusMusicPlayer } from './audio/campusMusic';
 import { HudOverlay } from './components/HudOverlay';
+import { MobileWalkControls } from './components/MobileWalkControls';
 import {
   AutoPreviewMode,
   LabelMode,
   LightingMode,
   SchoolMapCanvas,
+  WalkInputState,
 } from './components/SchoolMapCanvas';
 import { CAMPUS_LOCATIONS, CampusZone } from './data/campusLocations';
 
@@ -20,12 +22,19 @@ export default function App() {
   const [labelMode, setLabelMode] = useState<LabelMode>('hidden');
   const [lightingMode, setLightingMode] = useState<LightingMode>('day');
   const [autoPreviewMode, setAutoPreviewMode] = useState<AutoPreviewMode>('orbit360');
+  const [walkMode, setWalkMode] = useState<boolean>(false);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(true);
   const [musicEnabled, setMusicEnabled] = useState<boolean>(true);
   const [resetToken, setResetToken] = useState<number>(0);
   const [webglError, setWebglError] = useState<string | null>(null);
 
   const musicPlayerRef = useRef<CampusMusicPlayer | null>(null);
+  const walkInputRef = useRef<WalkInputState>({
+    joyX: 0,
+    joyY: 0,
+    mobileSprint: false,
+    jumpBufferedUntil: 0,
+  });
 
   const selectedLocation = useMemo(
     () => CAMPUS_LOCATIONS.find((l) => l.id === selectedId) ?? null,
@@ -64,12 +73,16 @@ export default function App() {
   }, [musicEnabled]);
 
   const handleResetOverview = useCallback(() => {
+    setWalkMode(false);
     setAutoPreviewMode('off');
     setSelectedId(null);
     setResetToken((prev) => prev + 1);
   }, []);
 
   const handleManualSelect = useCallback((id: string | null) => {
+    if (id) {
+      setWalkMode(false);
+    }
     setAutoPreviewMode('off');
     setSelectedId(id);
   }, []);
@@ -85,6 +98,7 @@ export default function App() {
   }, [autoPreviewMode]);
 
   const handleToggleAutoTour = useCallback(() => {
+    setWalkMode(false);
     setAutoPreviewMode((prev) => {
       if (prev === 'tour') return 'off';
       const list = tourLocations.length > 0 ? tourLocations : CAMPUS_LOCATIONS;
@@ -97,10 +111,30 @@ export default function App() {
   }, [tourLocations, selectedId]);
 
   const handleToggleOrbit360 = useCallback(() => {
+    setWalkMode(false);
     setAutoPreviewMode((prev) => {
       if (prev === 'orbit360') return 'off';
       setSelectedId(null);
       return 'orbit360';
+    });
+  }, []);
+
+  const handleEnterWalkMode = useCallback(() => {
+    setAutoPreviewMode('off');
+    setSelectedId(null);
+    setDockCollapsed(true);
+    setWalkMode(true);
+  }, []);
+
+  const handleToggleWalkMode = useCallback(() => {
+    setWalkMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setAutoPreviewMode('off');
+        setSelectedId(null);
+        setDockCollapsed(true);
+      }
+      return next;
     });
   }, []);
 
@@ -145,6 +179,7 @@ export default function App() {
       } else if (e.key === 'm' || e.key === 'M' || e.key === 'ม') {
         setMusicEnabled((prev) => !prev);
       } else if (e.key === 'Escape') {
+        setWalkMode(false);
         setAutoPreviewMode('off');
         setSelectedId(null);
       }
@@ -177,10 +212,13 @@ export default function App() {
             labelMode={labelMode}
             lightingMode={lightingMode}
             autoPreviewMode={autoPreviewMode}
+            walkMode={walkMode}
+            walkInputRef={walkInputRef}
             resetToken={resetToken}
             onSelectLocation={handleManualSelect}
             onAdvanceAutoPreview={handleAdvanceAutoPreview}
             onStopAutoPreview={handleStopAutoPreview}
+            onEnterWalkMode={handleEnterWalkMode}
             onWebglError={setWebglError}
           />
           <HudOverlay
@@ -189,6 +227,7 @@ export default function App() {
             labelMode={labelMode}
             lightingMode={lightingMode}
             autoPreviewMode={autoPreviewMode}
+            walkMode={walkMode}
             dockCollapsed={dockCollapsed}
             musicEnabled={musicEnabled}
             onSelectLocation={handleManualSelect}
@@ -197,10 +236,12 @@ export default function App() {
             onChangeLighting={handleChangeLighting}
             onToggleAutoTour={handleToggleAutoTour}
             onToggleOrbit360={handleToggleOrbit360}
+            onToggleWalkMode={handleToggleWalkMode}
             onToggleDock={handleToggleDock}
             onToggleMusic={handleToggleMusic}
             onResetOverview={handleResetOverview}
           />
+          <MobileWalkControls walkMode={walkMode} walkInputRef={walkInputRef} />
         </>
       )}
     </main>

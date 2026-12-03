@@ -4,11 +4,28 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CAMPUS_LOCATIONS, CampusLocation, CampusZone } from '../data/campusLocations';
 import { AnimatedSceneHandles, buildNangrongCampus } from '../three/builders';
+import {
+  buildCampusCollisionWorld,
+  getGroundHeightAt,
+  resolvePlayerCollisions,
+} from '../three/campusCollision';
 import { createCampusMaterials, CampusMaterials } from '../three/materials';
+import {
+  createExplorerCharacter,
+  ExplorerCharacterHandle,
+  updateExplorerAnimation,
+} from '../three/playerCharacter';
 
 export type LightingMode = 'day' | 'evening' | 'night' | 'lateNight';
 export type LabelMode = 'priority' | 'all' | 'hidden';
 export type AutoPreviewMode = 'off' | 'tour' | 'orbit360';
+
+export interface WalkInputState {
+  joyX: number;
+  joyY: number;
+  mobileSprint: boolean;
+  jumpBufferedUntil: number;
+}
 
 interface SchoolMapCanvasProps {
   selectedId: string | null;
@@ -16,10 +33,13 @@ interface SchoolMapCanvasProps {
   labelMode: LabelMode;
   lightingMode: LightingMode;
   autoPreviewMode: AutoPreviewMode;
+  walkMode: boolean;
+  walkInputRef: React.MutableRefObject<WalkInputState>;
   resetToken: number;
   onSelectLocation: (id: string | null) => void;
   onAdvanceAutoPreview: () => void;
   onStopAutoPreview: () => void;
+  onEnterWalkMode: () => void;
   onWebglError?: (msg: string) => void;
 }
 
@@ -43,10 +63,13 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
   labelMode,
   lightingMode,
   autoPreviewMode,
+  walkMode,
+  walkInputRef,
   resetToken,
   onSelectLocation,
   onAdvanceAutoPreview,
   onStopAutoPreview,
+  onEnterWalkMode,
   onWebglError,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -59,10 +82,12 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
   const labelModeRef = useRef<LabelMode>(labelMode);
   const lightingModeRef = useRef<LightingMode>(lightingMode);
   const autoPreviewModeRef = useRef<AutoPreviewMode>(autoPreviewMode);
+  const walkModeRef = useRef<boolean>(walkMode);
   const autoDwellTimerRef = useRef<number>(0);
   const onSelectRef = useRef(onSelectLocation);
   const onAdvanceAutoPreviewRef = useRef(onAdvanceAutoPreview);
   const onStopAutoPreviewRef = useRef(onStopAutoPreview);
+  const onEnterWalkModeRef = useRef(onEnterWalkMode);
 
   const cameraFlightRef = useRef<{
     active: boolean;
@@ -84,6 +109,9 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     moonGroup: THREE.Group;
     mats: CampusMaterials;
     animHandles: AnimatedSceneHandles;
+    playerHandle: ExplorerCharacterHandle;
+    controls: OrbitControls;
+    onWalkModeChanged: (active: boolean) => void;
   } | null>(null);
 
   const setAllPeopleAndTrafficVisibility = (
@@ -438,13 +466,23 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     onSelectRef.current = onSelectLocation;
     onAdvanceAutoPreviewRef.current = onAdvanceAutoPreview;
     onStopAutoPreviewRef.current = onStopAutoPreview;
-  }, [onSelectLocation, onAdvanceAutoPreview, onStopAutoPreview]);
+    onEnterWalkModeRef.current = onEnterWalkMode;
+  }, [onSelectLocation, onAdvanceAutoPreview, onStopAutoPreview, onEnterWalkMode]);
+
+  useEffect(() => {
+    walkModeRef.current = walkMode;
+    const rig = sceneLightingRef.current;
+    if (!rig) return;
+    rig.onWalkModeChanged(walkMode);
+  }, [walkMode]);
 
   useEffect(() => {
     lightingModeRef.current = lightingMode;
     const rig = sceneLightingRef.current;
     if (!rig) return;
     applyLightingMode(rig, lightingMode);
+    rig.playerHandle.fillLight.visible = lightingMode === 'night' || lightingMode === 'lateNight';
+    rig.playerHandle.fillLight.intensity = lightingMode === 'lateNight' ? 1.4 : lightingMode === 'night' ? 0.8 : 0;
   }, [lightingMode]);
 
   useEffect(() => {
@@ -622,10 +660,79 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     moonGroup.add(moonInnerHalo, moonOuterHalo);
     scene.add(moonGroup);
 
-    // Build Campus Geometry
+    // Build Campus Geometry + Collision World + Explorer Character
     const mats = createCampusMaterials(renderer);
     const animHandles = buildNangrongCampus(scene, mats);
-    const rig = { scene, renderer, sunLight, hemiLight, rimLight, stars, moonGroup, mats, animHandles };
+    const collisionWorld = buildCampusCollisionWorld(animHandles.clickableGroups);
+
+    const playerHandle = createExplorerCharacter(mats);
+    const playerPos = new THREE.Vector3(-6, 0.16, 22);
+    let playerYaw = Math.PI; // Face -Z toward Flagpole & Building 1
+    let velX = 0;
+    let velZ = 0;
+    let verticalVel = 0;
+    let grounded = true;
+    let coyoteTimer = 0;
+    let landingSquash = 0;
+    let stridePhase = 0;
+    let camYaw = Math.PI;
+    let camPitch = 0.34;
+    let camDist = 8.6;
+    let baseFov = width < height ? 52 : 42;
+    let lookDragging = false;
+    let lookPointerId: number | null = null;
+    let lookLastPos = { x: 0, y: 0 };
+    let lastManualLookTime = 0;
+    let walkEntrySmoothUntil = 0;
+
+    playerHandle.group.position.copy(playerPos);
+    playerHandle.group.rotation.y = playerYaw;
+    playerHandle.group.visible = walkModeRef.current;
+    playerHandle.shadowMesh.position.set(playerPos.x, playerPos.y + 0.03, playerPos.z);
+    playerHandle.shadowMesh.visible = walkModeRef.current;
+    playerHandle.fillLight.visible =
+      lightingModeRef.current === 'night' || lightingModeRef.current === 'lateNight';
+    playerHandle.fillLight.intensity =
+      lightingModeRef.current === 'lateNight' ? 1.4 : lightingModeRef.current === 'night' ? 0.8 : 0;
+    scene.add(playerHandle.group);
+    scene.add(playerHandle.shadowMesh);
+
+    const onWalkModeChanged = (active: boolean) => {
+      controls.enabled = !active;
+      playerHandle.group.visible = active;
+      playerHandle.shadowMesh.visible = active;
+      if (active) {
+        cameraFlightRef.current.active = false;
+        camYaw = playerYaw;
+        camPitch = 0.34;
+        walkEntrySmoothUntil = performance.now() + 900;
+      } else {
+        lookDragging = false;
+        lookPointerId = null;
+        camera.fov = baseFov;
+        camera.updateProjectionMatrix();
+        controls.target.set(playerPos.x, playerPos.y + 1.4, playerPos.z);
+        controls.update();
+      }
+    };
+    if (walkModeRef.current) {
+      controls.enabled = false;
+    }
+
+    const rig = {
+      scene,
+      renderer,
+      sunLight,
+      hemiLight,
+      rimLight,
+      stars,
+      moonGroup,
+      mats,
+      animHandles,
+      playerHandle,
+      controls,
+      onWalkModeChanged,
+    };
     sceneLightingRef.current = rig;
     applyLightingMode(rig, lightingModeRef.current);
 
@@ -634,7 +741,40 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       renderer.compile(scene, camera);
     }
 
-    // Raycaster for direct 3D building click & hover
+    // Keyboard input tracking via e.code (works seamlessly for both EN and TH keyboard layouts)
+    const keysDown: Record<string, boolean> = {};
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      keysDown[e.code] = true;
+      if (e.code === 'KeyW' || e.code === 'KeyA' || e.code === 'KeyS' || e.code === 'KeyD') {
+        if (!walkModeRef.current) {
+          onEnterWalkModeRef.current();
+        }
+      }
+      if (e.code === 'Space' && walkModeRef.current) {
+        e.preventDefault();
+        walkInputRef.current.jumpBufferedUntil = performance.now() + 150;
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysDown[e.code] = false;
+    };
+    const clearKeys = () => {
+      for (const k of Object.keys(keysDown)) {
+        keysDown[k] = false;
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', clearKeys);
+
+    // Raycaster for direct 3D building click & hover + Walk Mode camera drag look
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     let pointerDownPos = { x: 0, y: 0 };
@@ -655,9 +795,23 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
 
     const onPointerDown = (e: PointerEvent) => {
       pointerDownPos = { x: e.clientX, y: e.clientY };
+      if (walkModeRef.current) {
+        lookDragging = true;
+        lookPointerId = e.pointerId;
+        lookLastPos = { x: e.clientX, y: e.clientY };
+        renderer.domElement.style.cursor = 'grabbing';
+      }
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (walkModeRef.current) {
+        if (e.pointerId === lookPointerId) {
+          lookDragging = false;
+          lookPointerId = null;
+          renderer.domElement.style.cursor = 'grab';
+        }
+        return;
+      }
       const dx = e.clientX - pointerDownPos.x;
       const dy = e.clientY - pointerDownPos.y;
       if (dx * dx + dy * dy > 36) return; // Was dragging camera
@@ -671,6 +825,17 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (walkModeRef.current) {
+        if (lookDragging && e.pointerId === lookPointerId) {
+          const dx = e.clientX - lookLastPos.x;
+          const dy = e.clientY - lookLastPos.y;
+          lookLastPos = { x: e.clientX, y: e.clientY };
+          camYaw -= dx * 0.0055;
+          camPitch = THREE.MathUtils.clamp(camPitch + dy * 0.0042, 0.1, 1.05);
+          lastManualLookTime = performance.now();
+        }
+        return;
+      }
       const now = performance.now();
       if (now - lastHoverTime < 60) return;
       lastHoverTime = now;
@@ -678,9 +843,16 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       renderer.domElement.style.cursor = hitId ? 'pointer' : 'grab';
     };
 
+    const onWheel = (e: WheelEvent) => {
+      if (!walkModeRef.current) return;
+      camDist = THREE.MathUtils.clamp(camDist + e.deltaY * 0.0075, 4.5, 18.0);
+    };
+
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointercancel', onPointerUp);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
+    renderer.domElement.addEventListener('wheel', onWheel, { passive: true });
 
     // WebGL Context Loss
     const onContextLost = (ev: Event) => {
@@ -694,7 +866,8 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       if (!container) return;
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
-      camera.fov = w < h ? 52 : 42;
+      baseFov = w < h ? 52 : 42;
+      camera.fov = baseFov;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -800,8 +973,150 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         mats.updateMovieScreen(elapsed);
       }
 
-      // Smooth damped camera flight
-      if (cameraFlightRef.current.active) {
+      // Camera & Third-Person Explorer Movement
+      if (walkModeRef.current) {
+        const wi = walkInputRef.current;
+        const kbZ =
+          (keysDown.KeyW || keysDown.ArrowUp ? 1 : 0) -
+          (keysDown.KeyS || keysDown.ArrowDown ? 1 : 0);
+        const kbX =
+          (keysDown.KeyD || keysDown.ArrowRight ? 1 : 0) -
+          (keysDown.KeyA || keysDown.ArrowLeft ? 1 : 0);
+
+        const inX = THREE.MathUtils.clamp(kbX + wi.joyX, -1, 1);
+        const inZ = THREE.MathUtils.clamp(kbZ + wi.joyY, -1, 1);
+        const rawMag = Math.hypot(inX, inZ);
+        const inputMag = Math.min(1, rawMag);
+        const isSprinting =
+          Boolean(keysDown.ShiftLeft || keysDown.ShiftRight || wi.mobileSprint) && inputMag > 0.08;
+
+        const fwdX = Math.sin(camYaw);
+        const fwdZ = Math.cos(camYaw);
+        const rightX = -fwdZ;
+        const rightZ = fwdX;
+
+        let moveDirX = 0;
+        let moveDirZ = 0;
+        if (inputMag > 0.05) {
+          const normX = rawMag > 1 ? inX / rawMag : inX;
+          const normZ = rawMag > 1 ? inZ / rawMag : inZ;
+          moveDirX = fwdX * normZ + rightX * normX;
+          moveDirZ = fwdZ * normZ + rightZ * normX;
+          const dLen = Math.hypot(moveDirX, moveDirZ) || 1;
+          moveDirX /= dLen;
+          moveDirZ /= dLen;
+        }
+
+        const topSpeed = isSprinting ? 12.8 : 6.4;
+        const targetVx = moveDirX * topSpeed * inputMag;
+        const targetVz = moveDirZ * topSpeed * inputMag;
+        const accelLambda = inputMag > 0.05 ? 16 : 14;
+        velX = THREE.MathUtils.damp(velX, targetVx, accelLambda, dt);
+        velZ = THREE.MathUtils.damp(velZ, targetVz, accelLambda, dt);
+
+        const prevX = playerPos.x;
+        const prevZ = playerPos.z;
+        playerPos.x += velX * dt;
+        playerPos.z += velZ * dt;
+        resolvePlayerCollisions(playerPos, prevX, prevZ, 0.38, collisionWorld);
+
+        const groundY = getGroundHeightAt(playerPos.x, playerPos.z);
+        if (grounded) {
+          coyoteTimer = 0.1;
+        } else {
+          coyoteTimer = Math.max(0, coyoteTimer - dt);
+        }
+
+        const nowMs = performance.now();
+        if (wi.jumpBufferedUntil > nowMs && coyoteTimer > 0) {
+          verticalVel = 9.5;
+          grounded = false;
+          coyoteTimer = 0;
+          wi.jumpBufferedUntil = 0;
+        }
+
+        verticalVel -= 25.0 * dt;
+        playerPos.y += verticalVel * dt;
+        if (playerPos.y <= groundY) {
+          if (!grounded && verticalVel < -3) {
+            landingSquash = Math.min(1, Math.abs(verticalVel) / 14);
+          }
+          playerPos.y = groundY;
+          verticalVel = 0;
+          grounded = true;
+        } else if (playerPos.y > groundY + 0.08) {
+          grounded = false;
+        }
+        landingSquash = THREE.MathUtils.damp(landingSquash, 0, 14, dt);
+
+        // Rotate character smoothly toward movement direction
+        const horizSpeed = Math.hypot(velX, velZ);
+        if (inputMag > 0.08 && (moveDirX !== 0 || moveDirZ !== 0)) {
+          const targetYaw = Math.atan2(moveDirX, moveDirZ);
+          const yawDiff = Math.atan2(
+            Math.sin(targetYaw - playerYaw),
+            Math.cos(targetYaw - playerYaw)
+          );
+          playerYaw += yawDiff * (1 - Math.exp(-12 * dt));
+
+          // Follow-behind camera gently swings behind player when moving forward/diagonally/sideways
+          if (!lookDragging && nowMs - lastManualLookTime > 850 && inZ >= -0.2) {
+            const camDiff = Math.atan2(
+              Math.sin(targetYaw - camYaw),
+              Math.cos(targetYaw - camYaw)
+            );
+            const followRate = Math.abs(inX) > 0.45 && inZ < 0.35 ? 1.85 : 2.5;
+            camYaw += camDiff * (1 - Math.exp(-followRate * dt));
+          }
+        }
+
+        stridePhase += horizSpeed * dt * (isSprinting ? 1.45 : 1.85);
+        playerHandle.group.position.copy(playerPos);
+        playerHandle.group.rotation.y = playerYaw;
+        playerHandle.shadowMesh.position.set(playerPos.x, groundY + 0.03, playerPos.z);
+
+        updateExplorerAnimation(
+          playerHandle,
+          {
+            speedRatio: horizSpeed / 12.8,
+            sprinting: isSprinting,
+            grounded,
+            verticalVel,
+            airHeight: Math.max(0, playerPos.y - groundY),
+            landingSquash,
+            stridePhase,
+          },
+          dt,
+          elapsed
+        );
+
+        // Smooth follow-behind camera rig
+        _targetGoal.set(playerPos.x, playerPos.y + 1.48, playerPos.z);
+        const horizCamDist = Math.cos(camPitch) * camDist;
+        const vertCamOffset = Math.sin(camPitch) * camDist;
+        _camGoal.set(
+          _targetGoal.x - Math.sin(camYaw) * horizCamDist,
+          Math.max(groundY + 0.85, _targetGoal.y + vertCamOffset),
+          _targetGoal.z - Math.cos(camYaw) * horizCamDist
+        );
+
+        const isEntering = nowMs < walkEntrySmoothUntil;
+        const camLambda = isEntering ? 7.0 : 12.0;
+        const targetLambda = isEntering ? 8.5 : 16.0;
+        camera.position.x = THREE.MathUtils.damp(camera.position.x, _camGoal.x, camLambda, dt);
+        camera.position.y = THREE.MathUtils.damp(camera.position.y, _camGoal.y, camLambda, dt);
+        camera.position.z = THREE.MathUtils.damp(camera.position.z, _camGoal.z, camLambda, dt);
+        controls.target.x = THREE.MathUtils.damp(controls.target.x, _targetGoal.x, targetLambda, dt);
+        controls.target.y = THREE.MathUtils.damp(controls.target.y, _targetGoal.y, targetLambda, dt);
+        controls.target.z = THREE.MathUtils.damp(controls.target.z, _targetGoal.z, targetLambda, dt);
+        camera.lookAt(controls.target);
+
+        const desiredFov = baseFov + (isSprinting && horizSpeed > 7 ? 3.5 : 0);
+        if (Math.abs(camera.fov - desiredFov) > 0.05) {
+          camera.fov = THREE.MathUtils.damp(camera.fov, desiredFov, 7, dt);
+          camera.updateProjectionMatrix();
+        }
+      } else if (cameraFlightRef.current.active) {
         _camGoal.copy(cameraFlightRef.current.camPos);
         _targetGoal.copy(cameraFlightRef.current.targetPos);
         const lambda = autoPreviewModeRef.current !== 'off' ? 3.2 : 4.2;
@@ -1123,7 +1438,9 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         }
       }
 
-      controls.update();
+      if (!walkModeRef.current) {
+        controls.update();
+      }
       updateLabels();
       renderer.render(scene, camera);
 
@@ -1140,12 +1457,18 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clearKeys);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointercancel', onPointerUp);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer.domElement.removeEventListener('wheel', onWheel);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       controls.dispose();
+      playerHandle.dispose();
       mats.disposeAll();
       envTex.dispose();
       renderer.dispose();
@@ -1153,7 +1476,7 @@ export const SchoolMapCanvas: React.FC<SchoolMapCanvasProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [onWebglError]);
+  }, [onWebglError, walkInputRef]);
 
   return (
     <div className="relative h-full w-full overflow-hidden">
